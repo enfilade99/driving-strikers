@@ -1,0 +1,201 @@
+{
+    "name": "Driving Strikers",
+    "package": "uk.co.realityjump.driving-strikers",
+    "executable": "driving-strikers",
+    "description": "The world's first online-enabled Indie game for the Sega Dreamcast! Play football with rally cars! Race, boost, jump, and score!",
+    "author": "Luke Benstead",
+    "company": "Reality Jump",
+    "license": "Proprietary",
+    "website": "https://www.realityjump.co.uk",
+    "screenshots": [
+        "https://storage.googleapis.com/reality-jump.appspot.com/screenshots/screenshot0.png",
+        "https://storage.googleapis.com/reality-jump.appspot.com/screenshots/screenshot1.png"
+    ],
+    "icon": "assets/ui/driving-strikers.ico",
+    "flavours": {
+        "netdemo": {
+            "assets[dreamcast]": [
+                "models/ball/*.dtex",
+                "models/celica/celica.dtex",
+                "models/celica/celica-red.dtex",
+                "models/celica/celica-shadow.dtex",
+                "audio/music/LQ*"
+            ],
+            "assets[windows]": [
+                "models/ball/*.png",
+                "models/celica/celica.png",
+                "models/celica/celica-red.png",
+                "models/celica/celica-shadow.png",
+                "audio/music/1.select.ogg",
+                "audio/music/3.beach.ogg",
+                "audio/music/7.theme.ogg",
+                "ui/driving-strikers.ico"
+            ],
+            "assets[linux]": [
+                "models/ball/*.png",
+                "models/celica/celica.png",
+                "models/celica/celica-red.png",
+                "models/celica/celica-shadow.png",
+                "audio/music/1.select.ogg",
+                "audio/music/3.beach.ogg",
+                "audio/music/7.theme.ogg"
+            ],
+            "assets[android]": [
+                "models/ball/*.png",
+                "models/celica/celica.png",
+                "models/celica/celica-red.png",
+                "models/celica/celica-shadow.png",
+                "audio/music/1.select.ogg",
+                "audio/music/3.beach.ogg",
+                "audio/music/7.theme.ogg"
+            ],
+            "assets": [
+                "audio/*.wav",
+                "audio/*.ogg",
+                "fonts/Kanit/**/*",
+                "fonts/LuckiestGuy/**/*",
+                "fonts/UbuntuMono/**/*",
+                "locales/**/*",
+                "logos/**/*",
+                "models/ball/mesh.dcm",
+                "models/ball/mesh.mtl",
+                "models/ball/CREDITS.txt",
+                "models/celica/*.dcm",
+                "models/celica/*.mtl",
+                "models/stadium0/**/*",
+                "models/stadium1/**/*",
+                "particles/**/*",
+                "simulant/**/*",
+                "textures/**/*",
+                "ui/**/*"
+            ],
+            "cdaudio": [
+                "0.dreamcast.wav",
+                "1.select.wav",
+                "3.beach.wav",
+                "6.connect.wav",
+                "7.theme.wav"
+            ]
+        },
+        "holiday": {
+            "assets[dreamcast]": [
+                "models/ball/*.dtex",
+                "models/celica/celica.dtex",
+                "models/celica/celica-red.dtex",
+                "models/celica/celica-shadow.dtex",
+                "audio/music/LQ*"
+            ],
+            "assets[windows]": [
+                "models/ball/*.png",
+                "models/celica/celica.png",
+                "models/celica/celica-red.png",
+                "models/celica/celica-shadow.png",
+                "audio/music/1.select.ogg",
+                "audio/music/8.holiday.ogg",
+                "audio/music/7.theme.ogg",
+                "ui/driving-strikers.ico"
+            ],
+            "assets[linux]": [
+                "models/ball/*.png",
+                "models/celica/celica.png",
+                "models/celica/celica-red.png",
+                "models/celica/celica-shadow.png",
+                "audio/music/1.select.ogg",
+                "audio/music/8.holiday.ogg",
+                "audio/music/7.theme.ogg"
+            ],
+            "assets[android]": [
+                "models/ball/*.png",
+                "models/celica/celica.png",
+                "models/celica/celica-red.png",
+                "models/celica/celica-shadow.png",
+                "audio/music/1.select.ogg",
+                "audio/music/8.holiday.ogg",
+                "audio/music/7.theme.ogg"
+            ],
+            "assets": [
+                "audio/*.wav",
+                "audio/*.ogg",
+                "fonts/Kanit/**/*",
+                "fonts/LuckiestGuy/**/*",
+                "fonts/UbuntuMono/**/*",
+                "locales/**/*",
+                "logos/**/*",
+                "models/ball/mesh.dcm",
+                "models/ball/mesh.mtl",
+                "models/ball/CREDITS.txt",
+                "models/celica/*.dcm",
+                "models/celica/*.mtl",
+                "models/stadium0/**/*",
+                "particles/**/*",
+                "simulant/**/*",
+                "textures/**/*",
+                "ui/**/*"
+            ]
+        },
+        "demo": {
+            "assets[dreamcast]": [
+                "models/ball/*.dtex",
+                "models/celica/celica.dtex",
+                "models/celica/celica-red.dtex",
+                "models/celica/celica-shadow.dtex",
+                "audio/music/LQ*"
+            ],
+            "assets[windows]": [
+                "models/ball/*.png",
+                "models/celica/celica.png",
+                "models/celica/celica-red.png",
+                "models/celica/celica-shadow.png",
+                "audio/music/1.select.ogg",
+                "audio/music/3.beach.ogg",
+                "audio/music/7.theme.ogg",
+                "ui/driving-strikers.ico"
+            ],
+            "assets[linux]": [
+                "models/ball/*.png",
+                "models/celica/celica.png",
+                "models/celica/celica-red.png",
+                "models/celica/celica-shadow.png",
+                "audio/music/1.select.ogg",
+                "audio/music/3.beach.ogg",
+                "audio/music/7.theme.ogg"
+            ],
+            "assets[android]": [
+                "models/ball/*.png",
+                "models/celica/celica.png",
+                "models/celica/celica-red.png",
+                "models/celica/celica-shadow.png",
+                "audio/music/1.select.ogg",
+                "audio/music/3.beach.ogg",
+                "audio/music/7.theme.ogg"
+            ],
+            "assets": [
+                "audio/*.wav",
+                "audio/*.ogg",
+                "fonts/Kanit/**/*",
+                "fonts/LuckiestGuy/**/*",
+                "fonts/UbuntuMono/**/*",
+                "locales/**/*",
+                "logos/**/*",
+                "models/ball/mesh.dcm",
+                "models/ball/mesh.mtl",
+                "models/ball/CREDITS.txt",
+                "models/celica/*.dcm",
+                "models/celica/*.mtl",
+                "models/stadium0/**/*",
+                "models/stadium1/**/*",
+                "particles/**/*",
+                "simulant/**/*",
+                "textures/**/*",
+                "ui/**/*"
+            ],
+            "cdaudio": [
+                "0.dreamcast.wav",
+                "1.select.wav",
+                "3.beach.wav",
+                "6.connect.wav",
+                "7.theme.wav"
+            ]
+        }
+    }
+}

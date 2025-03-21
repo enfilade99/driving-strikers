@@ -1,0 +1,5 @@
+#pragma once
+
+static inline const char* get_game_version() {
+   return "@REVISION@";
+}

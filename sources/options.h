@@ -1,0 +1,84 @@
+/*
+ * Copyright (C) 2025 Reality Jump and LD2K
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#pragma once
+
+#include <string>
+#include <simulant/simulant.h>
+
+struct Options {
+    unicode player_name;  /* Selected player name */    
+    uint16_t game_length_in_seconds = 3 * 60;
+    std::string control_mode = "ABSOLUTE";
+
+    std::string auth_token;  /* Auth token for online play */
+    bool use_https = true;
+    bool rumble_enabled = true;
+    bool special_stage_unlocked = false;
+    bool upnp_enabled = true;
+
+    /* Video mode */
+    bool fullscreen = true;
+    std::string resolution = "auto";
+    bool widescreen = false;
+    bool sixty_hz = false;
+
+    /* Controllers */
+#ifdef __DREAMCAST__
+    /* Dreamcast controllers are notoriously good at not having drift due to their
+     * magnetic design, so we can afford to go low by default (and with the DC limit precision we need it) */
+    float dead_zone = 0.1f;
+#else
+    /* We play it safe here, it's not ideal though! */
+    float dead_zone = 0.3f;
+#endif
+
+    /* Unpersisted */
+    unicode username;  /* Username from the matchmaker */
+    std::string domain = "realityjump.co.uk";  /* Domain for online server */
+
+
+    bool save();
+
+    /* Reload the config file, returning false if it doesn't exist
+     * or couldn't be loaded */
+    bool reload();
+
+#ifdef __DREAMCAST__
+    std::string vmu_path;
+#endif
+
+    smlt::optional<std::string> save_file_path() const;
+
+    std::string protocol() const {
+        return (use_https) ? "https" : "http";
+    }
+
+    int difficulty = 0;
+};
+
+
+Options* get_options();
+
+static inline std::string truncate_and_encode(const unicode& in, std::size_t bytes) {
+    unicode tmp = in;
+    while(tmp.encode().size() > bytes) {
+        tmp.pop_back();
+    }
+
+    return tmp.encode();
+}
