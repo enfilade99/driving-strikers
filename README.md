@@ -4,6 +4,13 @@ This is the source code of the Dreamcast homebrew indie game "Driving Strikers".
 
 This code is released under the GPL-3 license.
 
+## Purchasing the Game
+
+ * You can find the digital Dreamcast release of Driving Strikers on [Itch.io](https://reality-jump.itch.io/driving-strikers)
+ * The physical Dreamcast release is still currently available from [Wave Game Studios](https://www.wavegamestudios.com/platform/dreamcast/driving)
+ * The Android release of the game is available (free to play!) on the [Google Play Store](https://play.google.com/store/apps/details?id=uk.co.realityjump.strikers&hl=en-US)
+ * The PC + Linux version of the game is available from [Steam](https://store.steampowered.com/app/2384430/Driving_Strikers/)
+
 ## Donations and Support
 
 If you find this source code release useful, please consider supporting our lead developer with caffiene or donations via Patreon.
