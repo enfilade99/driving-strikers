@@ -39,6 +39,8 @@ jobs:
           git submodule update --init --recursive --depth 1
           # Upstream typo: kos/thread.h was never included (older KOS pulled it in indirectly)
           sed -i 's/defined(__DREAMAST__)/defined(__DREAMCAST__)/' simulant/threads/thread.h
+          # New KOS declares 'end' itself (kos.h); drop the engine's own conflicting declaration
+          sed -i '/^extern unsigned long end;$/d' simulant/platforms/dreamcast/platform.cpp
 
       - name: Build Simulant engine
         run: |
