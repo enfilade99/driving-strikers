@@ -57,8 +57,7 @@ jobs:
           mkdir -p $L/lib/release $L/include tools/simulant/cmake_modules
           find /simulant/build -name '*.a' -exec cp {} $L/lib/release/ \;
           ls -l $L/lib/release
-          (cd /simulant && rsync -am -L --include='*.h' --include='*.hpp' --include='*.inc' -f 'hide,! */' simulant "$GITHUB_WORKSPACE/$L/include/" \
-            || find simulant \( -name '*.h' -o -name '*.hpp' -o -name '*.inc' \) -exec cp --parents {} "$GITHUB_WORKSPACE/$L/include/" \;)
+          cp -rL /simulant/simulant $L/include/   # headers incl. linked deps folders
           cp /simulant/cmake_modules/*.cmake tools/simulant/cmake_modules/
 
       - name: Build Driving Strikers
@@ -67,7 +66,8 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           mkdir -p build && cd build
           cmake -DCMAKE_BUILD_TYPE=Release \
-                -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/toolchains/Dreamcast.cmake" ..
+                -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/toolchains/Dreamcast.cmake" \
+                -DCMAKE_CXX_FLAGS="-I/simulant" -DCMAKE_C_FLAGS="-I/simulant" ..
           make -j"$(nproc)"
 
       - name: Make 1ST_READ.BIN
