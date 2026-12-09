@@ -127,7 +127,7 @@ bool Options::save() {
     strcpy(pkg.desc_long, "Driving Strikers Save File");
     strcpy(pkg.app_id, "DRIVINGSTRIKERS");
     pkg.icon_cnt = 1;
-    pkg.icon_data = icon_data->data();
+    pkg.icon_data = const_cast<uint8_t*>(icon_data->data());  // new KOS: non-const
     std::memcpy(pkg.icon_pal, palette->data(), 16 * sizeof(uint16_t));
     pkg.icon_anim_speed = 0;
     pkg.eyecatch_type = VMUPKG_EC_NONE;
@@ -198,7 +198,7 @@ bool Options::reload() {
             fs_read(f, &data[0], total);
 
             vmu_pkg_t pkg;
-            if(vmu_pkg_parse(&data[0], &pkg) != 0) {
+            if(vmu_pkg_parse(&data[0], data.size(), &pkg) != 0) {
                 S_ERROR("Error reading VMU");
                 return false;
             }
