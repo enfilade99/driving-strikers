@@ -43,7 +43,7 @@ jobs:
           source /etc/bash.bashrc
           mkdir -p /simulant/build && cd /simulant/build
           cmake -DCMAKE_BUILD_TYPE=Release \
-                -DCMAKE_TOOLCHAIN_FILE=../toolchains/Dreamcast.cmake \
+                -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/toolchains/Dreamcast.cmake" \
                 -DSIMULANT_BUILD_SAMPLES=OFF -DSIMULANT_BUILD_TESTS=OFF ..
           make -j"$(nproc)" simulant
 
@@ -63,7 +63,7 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           mkdir -p build && cd build
           cmake -DCMAKE_BUILD_TYPE=Release \
-                -DCMAKE_TOOLCHAIN_FILE=/simulant/toolchains/Dreamcast.cmake ..
+                -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/toolchains/Dreamcast.cmake" ..
           make -j"$(nproc)"
 
       - name: Make 1ST_READ.BIN
