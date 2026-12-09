@@ -1,0 +1,83 @@
+name: Dreamcast build
+
+# Builds Driving Strikers for Dreamcast without the old Simulant download
+# (the prebuilt engine files on Reality Jump's storage are no longer public).
+# The engine is built from source: Simulant "legacy" branch = the old "main" this game uses.
+
+on:
+  push:
+  workflow_dispatch:
+
+env:
+  SIMULANT_REPO: https://gitlab.com/simulant/simulant.git
+  SIMULANT_COMMIT: 89c4e95b74cbfda8a16432a313eb133a7adb29dd  # legacy branch, 2025-12-30
+
+jobs:
+  dreamcast:
+    runs-on: ubuntu-latest
+    container: kazade/dreamcast-sdk:latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          source /etc/bash.bashrc
+          sh-elf-gcc --version | head -1
+          git -C "$KOS_BASE" log -1 --format='KOS %h %ad' --date=short 2>/dev/null || echo "KOS_BASE=$KOS_BASE"
+
+      - name: Get Simulant engine (legacy)
+        run: |
+          command -v git >/dev/null || dnf install -y git
+          git init -q /simulant
+          cd /simulant
+          git remote add origin "$SIMULANT_REPO"
+          git fetch -q --depth 1 origin "$SIMULANT_COMMIT"
+          git checkout -q FETCH_HEAD
+          git submodule update --init --recursive --depth 1
+
+      - name: Build Simulant engine
+        run: |
+          source /etc/bash.bashrc
+          mkdir -p /simulant/build && cd /simulant/build
+          cmake -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_TOOLCHAIN_FILE=../toolchains/Dreamcast.cmake \
+                -DSIMULANT_BUILD_SAMPLES=OFF -DSIMULANT_BUILD_TESTS=OFF ..
+          make -j"$(nproc)" simulant
+
+      - name: Lay out engine files where the game expects them
+        run: |
+          L=libraries/dreamcast-sh4-gcc
+          mkdir -p $L/lib/release $L/include tools/simulant/cmake_modules
+          find /simulant/build -name '*.a' -exec cp {} $L/lib/release/ \;
+          ls -l $L/lib/release
+          (cd /simulant && rsync -am -L --include='*.h' --include='*.hpp' --include='*.inc' -f 'hide,! */' simulant "$GITHUB_WORKSPACE/$L/include/" \
+            || find simulant \( -name '*.h' -o -name '*.hpp' -o -name '*.inc' \) -exec cp --parents {} "$GITHUB_WORKSPACE/$L/include/" \;)
+          cp /simulant/cmake_modules/*.cmake tools/simulant/cmake_modules/
+
+      - name: Build Driving Strikers
+        run: |
+          source /etc/bash.bashrc
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          mkdir -p build && cd build
+          cmake -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_TOOLCHAIN_FILE=/simulant/toolchains/Dreamcast.cmake ..
+          make -j"$(nproc)"
+
+      - name: Make 1ST_READ.BIN
+        run: |
+          source /etc/bash.bashrc
+          mkdir -p out
+          sh-elf-objcopy -R .stack -O binary -S -g build/driving-strikers out/driving-strikers.bin 2>/dev/null \
+            || sh-elf-objcopy -R .stack -O binary -S -g build/driving-strikers.elf out/driving-strikers.bin
+          "$KOS_BASE/utils/scramble/scramble" out/driving-strikers.bin out/1ST_READ.BIN
+          cp out/driving-strikers.bin out/1ST_READ_unscrambled.bin
+          cp build/driving-strikers* out/ 2>/dev/null || true
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: driving-strikers-dreamcast
+          path: out/
