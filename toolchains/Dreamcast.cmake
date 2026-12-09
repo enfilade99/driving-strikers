@@ -6,6 +6,10 @@ INCLUDE($ENV{KOS_BASE}/utils/cmake/kallistios.toolchain.cmake)
 
 ADD_DEFINITIONS(
   -D__DREAMCAST__
+  -DDREAMCAST
+  -D_arch_dreamcast
+  -D__arch_dreamcast
+  -D_arch_sub_pristine
 )
 
 if (CMAKE_BUILD_TYPE MATCHES Debug)

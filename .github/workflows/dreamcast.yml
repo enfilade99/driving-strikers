@@ -37,6 +37,8 @@ jobs:
           git fetch -q --depth 1 origin "$SIMULANT_COMMIT"
           git checkout -q FETCH_HEAD
           git submodule update --init --recursive --depth 1
+          # Upstream typo: kos/thread.h was never included (older KOS pulled it in indirectly)
+          sed -i 's/defined(__DREAMAST__)/defined(__DREAMCAST__)/' simulant/threads/thread.h
 
       - name: Build Simulant engine
         run: |
