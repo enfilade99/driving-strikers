@@ -146,7 +146,7 @@ ELSE()
 ENDIF()
 
 IF(PLATFORM_DREAMCAST)
-    LINK_LIBRARIES(stdc++ kallisti gcc c kallisti ppp m)
+    LINK_LIBRARIES(stdc++ pthread kallisti gcc c kallisti ppp m)  # new KOS: pthreads live in libpthread
 ELSEIF(PLATFORM_PSP)
 
 ELSEIF(ANDROID)

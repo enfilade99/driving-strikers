@@ -41,6 +41,8 @@ jobs:
           sed -i 's/defined(__DREAMAST__)/defined(__DREAMCAST__)/' simulant/threads/thread.h
           # New KOS declares 'end' itself (kos.h); drop the engine's own conflicting declaration
           sed -i '/^extern unsigned long end;$/d' simulant/platforms/dreamcast/platform.cpp
+          # New KOS renamed fs_dcload_detected -> syscall_dcload_detected
+          sed -i 's/fs_dcload_detected/syscall_dcload_detected/g' simulant/platforms/dreamcast/profiler.c
 
       - name: Build Simulant engine
         run: |
