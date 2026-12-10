@@ -2,7 +2,10 @@
 """DC99 Driving Strikers CDI patcher.
 
 Makes a patched COPY of your own Driving Strikers CDI:
-  python3 ds_cdi_patch.py "DrivingStrikersDigital.cdi" 1ST_READ.BIN "Driving Strikers DC99.cdi"
+  python3 ds_cdi_patch.py "DrivingStrikersDigital.cdi" 1ST_READ.BIN "Driving Strikers DC99.cdi" disc
+
+The optional last argument is a folder whose contents are added to the disc
+(e.g. disc/assets/dc99/... becomes a new assets/dc99 folder).
 
 How: the disc has a big padding file ("0.0") placed right before 1ST_READ.BIN.
 If the new 1ST_READ.BIN is bigger, it is moved back into the end of that padding
@@ -64,9 +67,10 @@ def make_sector_2336(subheader, data2048):
 
 # ---------- disc layout ----------
 def main():
-    if len(sys.argv) != 4:
+    if len(sys.argv) not in (4, 5):
         print(__doc__); sys.exit(1)
-    src, newboot, dst = sys.argv[1:]
+    src, newboot, dst = sys.argv[1:4]
+    addroot = sys.argv[4] if len(sys.argv) == 5 else None
     if os.path.abspath(src) == os.path.abspath(dst):
         sys.exit("Output must be a different file than the original.")
     boot = open(newboot, 'rb').read()
@@ -94,62 +98,144 @@ def main():
     if make_sector_2336(sub(t), d[off(t):off(t) + 2048]) != d[off(t) - 8: off(t) - 8 + 2336]:
         sys.exit("EDC/ECC self-check failed - not patching.")
 
-    # find root-level dir records for 0.0 and 1ST_READ.BIN in both tables
-    tables = [('iso', pvd, lambda n: n.decode('latin1')),
-              ('joliet', d[pvd_off + SS:pvd_off + SS + 2048], lambda n: n.decode('utf-16-be'))]
-    recs = {}
-    for tag, vd, dec in tables:
-        if vd[0] not in (1, 2): continue
-        rl = struct.unpack('<I', vd[158:162])[0]; rs = struct.unpack('<I', vd[166:170])[0]
-        for sn in range((rs + 2047) // 2048):
-            lba = rl + sn; data = d[off(lba):off(lba) + 2048]; i = 0
+    vds = [(pvd, lambda n: n.decode('latin1'), lambda n: n.upper().encode('latin1')),
+           (d[pvd_off + SS:pvd_off + SS + 2048], lambda n: n.decode('utf-16-be'), lambda n: n.encode('utf-16-be'))]
+    vds = [v for v in vds if v[0][0] in (1, 2)]
+
+    def read_dir(lba, size, dec):
+        """-> list of (name, extent, size, isdir, sector_lba, offset)"""
+        out = []
+        for sn in range((size + 2047) // 2048):
+            data = d[off(lba + sn):off(lba + sn) + 2048]; i = 0
             while i < 2048 and data[i]:
                 ln = data[i]; nl = data[i + 32]
-                name = dec(data[i + 33:i + 33 + nl]).split(';')[0].upper() if nl > 1 else ''
-                if name in ('0.0', '1ST_READ.BIN'):
-                    recs.setdefault(name, []).append((lba, i))
+                if nl > 1 or data[i + 33] > 1:
+                    out.append((dec(data[i + 33:i + 33 + nl]).split(';')[0],
+                                struct.unpack('<I', data[i + 2:i + 6])[0],
+                                struct.unpack('<I', data[i + 10:i + 14])[0],
+                                bool(data[i + 25] & 2), lba + sn, i))
                 i += ln
-    if '0.0' not in recs or '1ST_READ.BIN' not in recs:
+        return out
+
+    def lookup(vd, dec, path):
+        """path like 'assets/ui' -> (extent, size) of that directory, or None"""
+        ext, size = struct.unpack('<I', vd[158:162])[0], struct.unpack('<I', vd[166:170])[0]
+        for part in [p for p in path.split('/') if p]:
+            hit = [e for e in read_dir(ext, size, dec) if e[0].upper() == part.upper()]
+            if not hit: return None
+            ext, size = hit[0][1], hit[0][2]
+        return ext, size
+
+    # padding file and boot file (root level)
+    root_entries = read_dir(struct.unpack('<I', pvd[158:162])[0], struct.unpack('<I', pvd[166:170])[0], vds[0][1])
+    byname = {e[0].upper(): e for e in root_entries}
+    if '0.0' not in byname or '1ST_READ.BIN' not in byname:
         sys.exit("This doesn't look like the Driving Strikers CDI (padding/boot file not found).")
-    rd = lambda lba, i: (struct.unpack('<I', d[off(lba) + i + 2:off(lba) + i + 6])[0],
-                         struct.unpack('<I', d[off(lba) + i + 10:off(lba) + i + 14])[0])
-    pad_ext, pad_size = rd(*recs['0.0'][0])
-    boot_ext, boot_size = rd(*recs['1ST_READ.BIN'][0])
-    pad_secs = (pad_size + 2047) // 2048
-    if pad_ext + pad_secs != boot_ext:
-        sys.exit("Unexpected layout: padding file is not directly before 1ST_READ.BIN.")
-    end = boot_ext + (boot_size + 2047) // 2048     # first sector after the old boot file
-    need = (len(boot) + 2047) // 2048
-    new_ext = end - need
-    if new_ext < pad_ext + 16:
-        sys.exit("New 1ST_READ.BIN is too large.")
-    new_pad_size = (new_ext - pad_ext) * 2048
+    pad_ext, pad_size = byname['0.0'][1:3]
+    boot_ext, boot_size = byname['1ST_READ.BIN'][1:3]
+    if pad_ext + (pad_size + 2047) // 2048 != boot_ext:
+        sys.exit("Unexpected layout - please use your ORIGINAL, unpatched CDI.")
+
+    # new folders/files to add (each new folder must not exist yet; its parent must)
+    adds = []   # (disc_dir_path, [ (name, bytes) ])
+    if addroot:
+        for top, dirs, files in os.walk(addroot):
+            rel = os.path.relpath(top, addroot).replace(os.sep, '/')
+            if rel == '.' or not files: continue
+            if lookup(vds[0][0], vds[0][1], rel):
+                sys.exit(f"'{rel}' already exists on this disc - please use your ORIGINAL, unpatched CDI.")
+            parent = rel.rsplit('/', 1)[0] if '/' in rel else ''
+            if lookup(vds[0][0], vds[0][1], parent) is None:
+                sys.exit(f"Parent folder '{parent}' not found on disc.")
+            adds.append((rel, [(f, open(os.path.join(top, f), 'rb').read()) for f in sorted(files)]))
+
+    # allocate sectors at the end of the padding: [pad][new dirs][new files][1ST_READ]
+    end = boot_ext + (boot_size + 2047) // 2048
+    need_boot = (len(boot) + 2047) // 2048
+    cur = end - need_boot
+    new_boot_ext = cur
+    plan = []   # (rel, [(name, data, ext)], {table_index: dir_lba})
+    for rel, files in adds:
+        flist = []
+        for name, data in files:
+            cur -= max(1, (len(data) + 2047) // 2048)
+            flist.append((name, data, cur))
+        dirl = {}
+        for t in range(len(vds)):
+            cur -= 1; dirl[t] = cur
+        plan.append((rel, flist, dirl))
+    if cur < pad_ext + 16:
+        sys.exit("Not enough room in the padding file.")
+    new_pad_size = (cur - pad_ext) * 2048
 
     print(f"Copying {os.path.basename(src)} ...")
     shutil.copyfile(src, dst)
     out = open(dst, 'r+b')
-
+    cache = {}
+    def get_sec(lba):
+        if lba not in cache: cache[lba] = bytearray(d[off(lba):off(lba) + 2048])
+        return cache[lba]
     def write_sector(lba, data2048):
-        data2048 = data2048.ljust(2048, b'\0')
+        data2048 = bytes(data2048).ljust(2048, b'\0')
         out.seek(off(lba) - 8)
         out.write(make_sector_2336(sub(lba), data2048))
 
-    # boot file data
-    for k in range(need):
-        write_sector(new_ext + k, boot[k * 2048:(k + 1) * 2048])
-    # directory records (both-endian extent and size)
-    patched = {}
-    for name, ext, size in (('0.0', pad_ext, new_pad_size), ('1ST_READ.BIN', new_ext, len(boot))):
-        for lba, i in recs[name]:
-            sec = patched.get(lba) or bytearray(d[off(lba):off(lba) + 2048])
-            sec[i + 2:i + 10] = struct.pack('<I', ext) + struct.pack('>I', ext)
-            sec[i + 10:i + 18] = struct.pack('<I', size) + struct.pack('>I', size)
-            patched[lba] = sec
-    for lba, sec in patched.items():
-        write_sector(lba, bytes(sec))
+    def rec(name_b, ext, size, isdir, date7):
+        nl = len(name_b); ln = 33 + nl + (nl + 1) % 2
+        r = bytearray(ln); r[0] = ln
+        r[2:10] = struct.pack('<I', ext) + struct.pack('>I', ext)
+        r[10:18] = struct.pack('<I', size) + struct.pack('>I', size)
+        r[18:25] = date7; r[25] = 2 if isdir else 0
+        r[28:32] = struct.pack('<H', 1) + struct.pack('>H', 1)
+        r[32] = nl; r[33:33 + nl] = name_b
+        return bytes(r)
+
+    # boot file data + file data
+    for k in range(need_boot):
+        write_sector(new_boot_ext + k, boot[k * 2048:(k + 1) * 2048])
+    for rel, flist, dirl in plan:
+        for name, data, ext in flist:
+            for k in range(max(1, (len(data) + 2047) // 2048)):
+                write_sector(ext + k, data[k * 2048:(k + 1) * 2048])
+
+    # update root records for padding + boot in every table
+    for t, (vd, dec, enc) in enumerate(vds):
+        rl, rs = struct.unpack('<I', vd[158:162])[0], struct.unpack('<I', vd[166:170])[0]
+        for name, ext, size, isdir, slba, i in read_dir(rl, rs, dec):
+            u = name.upper()
+            if u in ('0.0', '1ST_READ.BIN'):
+                ne, ns = (pad_ext, new_pad_size) if u == '0.0' else (new_boot_ext, len(boot))
+                s_ = get_sec(slba)
+                s_[i + 2:i + 10] = struct.pack('<I', ne) + struct.pack('>I', ne)
+                s_[i + 10:i + 18] = struct.pack('<I', ns) + struct.pack('>I', ns)
+
+    # new directories
+    for rel, flist, dirl in plan:
+        leaf = rel.rsplit('/', 1)[-1]
+        parent = rel.rsplit('/', 1)[0] if '/' in rel else ''
+        for t, (vd, dec, enc) in enumerate(vds):
+            p_ext, p_size = lookup(vd, dec, parent)
+            date7 = bytes(d[off(p_ext) + 18:off(p_ext) + 25])
+            body = rec(b'\x00', dirl[t], 2048, True, date7) + rec(b'\x01', p_ext, p_size, True, date7)
+            for name, data, ext in flist:
+                body += rec(enc(name + ';1'), ext, len(data), False, date7)
+            if len(body) > 2048: sys.exit(f"Too many files in '{rel}'.")
+            write_sector(dirl[t], body)
+            # append record into parent's last sector
+            last = p_ext + (p_size + 2047) // 2048 - 1
+            s_ = get_sec(last); j = 0
+            while j < 2048 and s_[j]: j += s_[j]
+            r = rec(enc(leaf), dirl[t], 2048, True, date7)
+            if j + len(r) > 2048: sys.exit(f"No room for '{leaf}' in '{parent}'.")
+            s_[j:j + len(r)] = r
+
+    for lba, sec in cache.items():
+        write_sector(lba, sec)
     out.close()
     print(f"Done: {dst}")
-    print(f"1ST_READ.BIN {boot_size} -> {len(boot)} bytes, sector {boot_ext} -> {new_ext}")
+    print(f"1ST_READ.BIN {boot_size} -> {len(boot)} bytes")
+    for rel, flist, _ in plan:
+        print(f"Added {rel}/: " + ', '.join(n for n, _, _ in flist))
 
 if __name__ == '__main__':
     main()

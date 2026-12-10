@@ -41,9 +41,9 @@ struct {
     {"realityjump",       "assets/logos/realityjump.dtex"                     },
     {"buttonA",           "assets/ui/button_A_32.dtex"                        },
     {"buttonB",           "assets/ui/button_B_32.dtex"                        },
-    {"chevron_right",     "assets/ui/chevron_right.png"                       },
-    {"chevron_left",      "assets/ui/chevron_left.png"                        },
-    {"cpu",               "assets/ui/cpu.png"                                 },
+    {"chevron_right",     "assets/dc99/chevron_right.png"                       },
+    {"chevron_left",      "assets/dc99/chevron_left.png"                        },
+    {"cpu",               "assets/dc99/cpu.png"                                 },
 #if defined(__DREAMCAST__) || defined(__PSP__)
 #ifdef TEST_BUILD
     {"Background[Title]", "assets/${RENDERER}/ui/cover_test.dtex"             },

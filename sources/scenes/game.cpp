@@ -799,7 +799,7 @@ void GameScene::load() {
     smlt::Path crash_sound = "assets/audio/crash.wav";
     smlt::Path whistle_sound = "assets/audio/whistle.wav";
     smlt::Path ball_sound = "assets/audio/ball.wav";
-    smlt::Path boost_sound = "assets/audio/boost.wav";
+    smlt::Path boost_sound = "assets/dc99/boost.wav";  // DC99: not on retail disc
 
     /* Set up the cars! */
     smlt::MeshLoadOptions opts;
