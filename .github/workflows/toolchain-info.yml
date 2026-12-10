@@ -1,0 +1,15 @@
+name: Toolchain info
+on: workflow_dispatch
+jobs:
+  info:
+    runs-on: ubuntu-latest
+    container: kazade/dreamcast-sdk:latest
+    steps:
+      - run: |
+          source /etc/bash.bashrc
+          echo "KOS_CFLAGS=$KOS_CFLAGS"
+          echo "KOS_ARCH=$KOS_ARCH KOS_SUBARCH=$KOS_SUBARCH"
+          grep -nE 'FLAGS|m4-|fast-math|fsrra|fsca' "$KOS_BASE/utils/cmake/kallistios.toolchain.cmake" "$KOS_BASE/environ_base.sh" "$KOS_BASE/kernel/arch/dreamcast/environ_dreamcast.sh" 2>/dev/null | head -40
+          sh-elf-gcc -print-multi-lib
+          git -C "$KOS_BASE" log -1 --format='KOS %h %ad' --date=short || true
+        shell: bash
