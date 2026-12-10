@@ -1,3 +1,4 @@
+#include <cstdio>
 // Copyright (C) 2025 Reality Jump and LD2K
 //
 // This program is free software: you can redistribute it and/or modify
@@ -207,6 +208,17 @@ void SphereCarBehaviour::fixed_update(float dt) {
     apply_gravity(dt);
 
     car_body_->move_to(ball_body_->position() + smlt::Vec3(0, (-sphere_radius_) + (profile_->box_height), 0));
+#ifdef DC99_SCREEN_LOG
+    {   /* DC99 physics probe: one line per second for the first car created */
+        static SphereCarBehaviour* first = nullptr; static int n = 0;
+        if(!first) first = this;
+        if(first == this && (++n % 60) == 0) {
+            auto p = ball_body_->position(); auto v = ball_body_->linear_velocity();
+            printf("DC99PHYS dt=%.4f r=%.2f mass=%.2f pos=(%.1f,%.1f,%.1f) vel=(%.1f,%.1f,%.1f) grounded=%d\n",
+                   dt, sphere_radius_, ball_body_->mass(), p.x, p.y, p.z, v.x, v.y, v.z, (int) is_grounded_);
+        }
+    }
+#endif
 }
 
 void SphereCarBehaviour::late_update(float dt) {
