@@ -23,6 +23,8 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 #ifdef DC99_SCREEN_LOG
 /* DC99 debug: print all log output on the TV, before anything else runs */
 #include <kos/dbgio.h>
+#include <sys/stat.h>
+#include <errno.h>
 #include <stdio.h>
 __attribute__((constructor(101))) static void dc99_screen_log() {
     dbgio_dev_select("fb");
@@ -450,7 +452,29 @@ void android_main(struct android_app* platform_state) {
 #else
 int main(int argc, char* argv[]) {
 #ifdef DC99_SCREEN_LOG
-    printf("DC99: main() reached\n");
+    {
+        printf("DC99: main() reached\n");
+        const char* tests[] = {"/cd", "/cd/assets", "/cd/assets/fonts/Kanit/Kanit-Regular.ttf",
+                               "/cd/ASSETS/FONTS/KANIT/KANIT-REGULAR.TTF", "/cd/1ST_READ.BIN"};
+        for(auto t: tests) {
+            struct stat st;
+            int sr = stat(t, &st);
+            int se = errno;
+            file_t f = fs_open(t, O_RDONLY);
+            printf("%s\n  stat=%d errno=%d size=%ld open=%s\n", t, sr, se,
+                   sr == 0 ? (long) st.st_size : -1L, f >= 0 ? "OK" : "FAIL");
+            if(f >= 0) fs_close(f);
+        }
+        file_t d = fs_open("/cd", O_RDONLY | O_DIR);
+        printf("/cd listing:");
+        if(d >= 0) {
+            dirent_t* e; int n = 0;
+            while((e = fs_readdir(d)) && n < 8) { printf(" %s", e->name); n++; }
+            fs_close(d);
+        } else printf(" (open dir failed)");
+        printf("\nDC99: holding 20s for photo\n");
+        thd_sleep(20000);
+    }
 #endif
     void* platform_state = nullptr;
 #endif
