@@ -9,6 +9,10 @@ OPTION(OPT_ENABLE_DIRECT_IP "Whether or not direct IP can be enabled through a c
 OPTION(OPT_STEAM_BUILD "Whether to include Steamworks stuff" FALSE)
 OPTION(OPT_USE_VOICES "Whether to use voice announcements" TRUE)
 OPTION(OPT_TEST_BUILD "Is this a test build?" FALSE)
+OPTION(DC99_SCREEN_LOG "Print log output on screen (Dreamcast debug)" FALSE)
+IF(DC99_SCREEN_LOG)
+    add_definitions("-DDC99_SCREEN_LOG=1")
+ENDIF()
 
 SET(USE_QUICK_CHAT FALSE)
 SET(ENABLE_DIRECT_IP FALSE)

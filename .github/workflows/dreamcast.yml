@@ -84,6 +84,18 @@ jobs:
           cp -r disc tools/ds_cdi_patch.py out/
           ls -l out
 
+      - name: Build screen-log debug variant
+        run: |
+          source /etc/bash.bashrc
+          mkdir -p build_log && cd build_log
+          cmake -DCMAKE_BUILD_TYPE=Release -DDC99_SCREEN_LOG=ON \
+                -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/toolchains/Dreamcast.cmake" \
+                -DCMAKE_CXX_FLAGS="-I/simulant" -DCMAKE_C_FLAGS="-I/simulant" ..
+          make -j"$(nproc)"
+          sh-elf-objcopy -R .stack -O binary -S -g driving-strikers.elf ds_log.bin
+          mkdir -p ../out/screenlog
+          "$KOS_BASE/utils/scramble/scramble" ds_log.bin ../out/screenlog/1ST_READ.BIN
+
       - uses: actions/upload-artifact@v4
         with:
           name: driving-strikers-dreamcast

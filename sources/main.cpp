@@ -19,6 +19,16 @@
 #include <arch/gdb.h>
 
 KOS_INIT_FLAGS(INIT_DEFAULT);
+
+#ifdef DC99_SCREEN_LOG
+/* DC99 debug: print all log output on the TV, before anything else runs */
+#include <kos/dbgio.h>
+#include <stdio.h>
+__attribute__((constructor(101))) static void dc99_screen_log() {
+    dbgio_dev_select("fb");
+    printf("DC99 screen log - static init starting\n");
+}
+#endif
 #elif defined(__PSP__)
 #include <pspkernel.h>
 #include <pspdebug.h>
@@ -439,6 +449,9 @@ void android_main(struct android_app* platform_state) {
 
 #else
 int main(int argc, char* argv[]) {
+#ifdef DC99_SCREEN_LOG
+    printf("DC99: main() reached\n");
+#endif
     void* platform_state = nullptr;
 #endif
 
@@ -501,6 +514,9 @@ int main(int argc, char* argv[]) {
 #else
     config.development.additional_memory_logging = false;
     config.log_level = smlt::LOG_LEVEL_WARN;
+#endif
+#ifdef DC99_SCREEN_LOG
+    config.log_level = smlt::LOG_LEVEL_DEBUG;
 #endif
 
     config.enable_vsync = true;
