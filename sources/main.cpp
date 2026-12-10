@@ -20,6 +20,52 @@
 
 KOS_INIT_FLAGS(INIT_DEFAULT | INIT_NET);  // DC99: new KOS no longer starts networking by default
 
+#elif defined(__PSP__)
+#include <pspkernel.h>
+#include <pspdebug.h>
+
+#define VERS    1 // version
+#define REVS    0 // revision
+
+PSP_MODULE_INFO("Driving Strikers", 0x200, VERS, REVS);
+PSP_MAIN_THREAD_ATTR(PSP_THREAD_ATTR_USER);
+PSP_HEAP_THRESHOLD_SIZE_KB(1024);
+#endif
+
+#include "networking/http/client.h"
+#include "networking/http/utils.h"
+#include "version.h"
+
+#include <simulant/simulant.h>
+#include <queue>
+#include <clocale>
+
+#include "scenes/game.h"
+#include "scenes/menu.h"
+#include "scenes/new_game.h"
+#include "scenes/title.h"
+#include "scenes/logo_parade.h"
+#include "scenes/credits.h"
+#include "scenes/loading.h"
+#include "scenes/team_select.h"
+#include "scenes/stadium_select.h"
+#include "scenes/league_table.h"
+#include "scenes/auth.h"
+#include "scenes/options.h"
+#include "scenes/league_result.h"
+#include "scenes/vmu_select.h"
+#include "scenes/language_select.h"
+#include "scenes/modem_dial.h"
+
+#if !DISABLE_NETWORKING
+#include "scenes/online.h"
+#include "scenes/game_lobby.h"
+#include "scenes/join_game.h"
+#include "scenes/session_list.h"
+#endif
+
+#include "scenes/base/game_config_holder.h"
+
 #ifdef DC99_SCREEN_LOG
 /* DC99 "black box" debug build: keeps the last log lines in memory and shows
  * them on the TV if the game stops drawing frames for 6s, or when L+R
@@ -78,51 +124,6 @@ static void start() {
 }
 }
 #endif
-#elif defined(__PSP__)
-#include <pspkernel.h>
-#include <pspdebug.h>
-
-#define VERS    1 // version
-#define REVS    0 // revision
-
-PSP_MODULE_INFO("Driving Strikers", 0x200, VERS, REVS);
-PSP_MAIN_THREAD_ATTR(PSP_THREAD_ATTR_USER);
-PSP_HEAP_THRESHOLD_SIZE_KB(1024);
-#endif
-
-#include "networking/http/client.h"
-#include "networking/http/utils.h"
-#include "version.h"
-
-#include <simulant/simulant.h>
-#include <queue>
-#include <clocale>
-
-#include "scenes/game.h"
-#include "scenes/menu.h"
-#include "scenes/new_game.h"
-#include "scenes/title.h"
-#include "scenes/logo_parade.h"
-#include "scenes/credits.h"
-#include "scenes/loading.h"
-#include "scenes/team_select.h"
-#include "scenes/stadium_select.h"
-#include "scenes/league_table.h"
-#include "scenes/auth.h"
-#include "scenes/options.h"
-#include "scenes/league_result.h"
-#include "scenes/vmu_select.h"
-#include "scenes/language_select.h"
-#include "scenes/modem_dial.h"
-
-#if !DISABLE_NETWORKING
-#include "scenes/online.h"
-#include "scenes/game_lobby.h"
-#include "scenes/join_game.h"
-#include "scenes/session_list.h"
-#endif
-
-#include "scenes/base/game_config_holder.h"
 
 #include "options.h"
 #include "input.h"
