@@ -35,7 +35,7 @@ static inline void put_data_header(std::string& o, uint8_t local_id, const char*
 }
 
 inline std::string dcm_v0_to_v1(const std::string& in) {
-    const size_t HDR = 28, MAT = 228, MESH = 48, SUB = 9;
+    const size_t HDR = 26, MAT = 228, MESH = 48, SUB = 9;
     if(in.size() < HDR || in.compare(0, 3, "DCM") != 0 || (uint8_t) in[3] != 0) return {};
 
     uint8_t mat_count = in[4], mesh_count = in[5];
