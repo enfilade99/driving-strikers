@@ -20,3 +20,6 @@ endif()
 
 SET(CMAKE_EXECUTABLE_SUFFIX ".elf")
 SET(CMAKE_EXECUTABLE_SUFFIX_CXX ".elf")
+
+# DC99: old engine code type-puns (e.g. Quaternion read as Vec3); keep GCC 15 from breaking it
+add_compile_options(-fno-strict-aliasing)

@@ -63,14 +63,17 @@ open(p, "w").write(s)
 print("patched", p)
 
 
-# DC99: use the portable maths paths (as on PC) instead of the Dreamcast-only
-# hardware shortcuts - the DC paths make the physics unstable on current KOS.
-for rel in ["deps/bounce/include/bounce/common/math/vec3.h",
-            "simulant/math/quaternion.h", "simulant/math/vec2.h", "simulant/math/vec4.h",
-            "simulant/math/mat4.h", "simulant/math/aabb.cpp"]:
-    p = root + "/" + rel
-    s = open(p).read()
-    n = s.count("#ifdef __DREAMCAST__")
-    s = s.replace("#ifdef __DREAMCAST__", "#if 0 /* DC99: portable path */")
-    open(p, "w").write(s)
-    print("portable maths:", rel, n)
+# DC99: quaternion * vector read q.x/y/z through a Vec3* cast (strict-aliasing
+# violation). GCC 15 reorders those reads, giving garbage rotations -> cars
+# flung into the air. Copy the components properly.
+p = root + "/simulant/math/operators.h"
+s = open(p).read()
+old = """    const Vec3* quat_vector = (Vec3*) (&q.x);
+    const Vec3 uv = quat_vector->cross(v);
+    const Vec3 uuv = quat_vector->cross(uv);"""
+assert old in s, "quaternion operator not found"
+s = s.replace(old, """    const Vec3 quat_vector(q.x, q.y, q.z);  /* DC99: no aliasing cast */
+    const Vec3 uv = quat_vector.cross(v);
+    const Vec3 uuv = quat_vector.cross(uv);""", 1)
+open(p, "w").write(s)
+print("patched", p)
