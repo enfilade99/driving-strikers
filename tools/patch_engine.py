@@ -25,3 +25,12 @@ if "#include <fcntl.h>" not in s:
     s = "#include <fcntl.h>\n#include <unistd.h>\n" + s
 open(p, "w").write(s)
 print("patched", p)
+
+p = root + "/simulant/application.cpp"
+s = open(p).read()
+old = "bool Application::run_frame() {"
+assert old in s, "run_frame not found"
+s = "volatile unsigned long dc99_frame_counter = 0;  /* DC99 black box heartbeat */\n" + s
+s = s.replace(old, old + "\n    ++dc99_frame_counter;", 1)
+open(p, "w").write(s)
+print("patched", p)

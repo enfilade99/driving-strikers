@@ -18,17 +18,64 @@
 #include <kos.h>
 #include <arch/gdb.h>
 
-KOS_INIT_FLAGS(INIT_DEFAULT);
+KOS_INIT_FLAGS(INIT_DEFAULT | INIT_NET);  // DC99: new KOS no longer starts networking by default
 
 #ifdef DC99_SCREEN_LOG
-/* DC99 debug: print all log output on the TV, before anything else runs */
+/* DC99 "black box" debug build: keeps the last log lines in memory and shows
+ * them on the TV if the game stops drawing frames for 6s, or when L+R
+ * triggers are held for 2s. Normal play looks normal. */
 #include <kos/dbgio.h>
-#include <sys/stat.h>
-#include <errno.h>
+#include <dc/maple.h>
+#include <dc/maple/controller.h>
 #include <stdio.h>
-__attribute__((constructor(101))) static void dc99_screen_log() {
+#include <atomic>
+extern volatile unsigned long dc99_frame_counter;
+namespace dc99 {
+static const int LINES = 34, WIDTH = 52;
+static char ring[LINES][WIDTH + 1];
+static std::atomic<int> next{0};
+static void add_line(const std::string& text) {
+    int i = next.fetch_add(1) % LINES;
+    snprintf(ring[i], WIDTH + 1, "%s", text.c_str());
+}
+class RingHandler : public smlt::Handler {
+    void do_write_message(smlt::Logger*, const smlt::DateTime&, const std::string& level,
+                          const std::string& message) override {
+        std::string m = message;
+        auto esc = m.find("\033["); /* strip colour codes */
+        while(esc != std::string::npos) {
+            auto end = m.find('m', esc);
+            m.erase(esc, (end == std::string::npos) ? std::string::npos : end - esc + 1);
+            esc = m.find("\033[");
+        }
+        add_line(level.substr(0, 1) + " " + m);
+    }
+};
+static void dump(const char* why) {
     dbgio_dev_select("fb");
-    printf("DC99 screen log - static init starting\n");
+    printf("\n\n=== DC99 BLACK BOX: %s ===\n", why);
+    int n = next.load();
+    for(int k = (n > LINES ? n - LINES : 0); k < n; ++k) printf("%s\n", ring[k % LINES]);
+    printf("=== frame %lu ===\n", (unsigned long) dc99_frame_counter);
+}
+static void* watchdog(void*) {
+    unsigned long last = 0; int still = 0, held = 0;
+    for(;;) {
+        thd_sleep(200);
+        unsigned long f = dc99_frame_counter;
+        still = (f == last && f > 0) ? still + 1 : 0; last = f;
+        maple_device_t* c = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
+        cont_state_t* st = c ? (cont_state_t*) maple_dev_status(c) : nullptr;
+        held = (st && st->ltrig > 200 && st->rtrig > 200) ? held + 1 : 0;
+        if(still == 30) dump("no frames for 6s");
+        if(held == 10) dump("L+R held");
+    }
+    return nullptr;
+}
+static void start() {
+    smlt::get_logger("/")->add_handler(std::make_shared<RingHandler>());
+    thd_create(true, watchdog, nullptr);
+}
 }
 #endif
 #elif defined(__PSP__)
@@ -461,34 +508,7 @@ int main(int argc, char* argv[]) {
     }
 #endif
 #ifdef DC99_SCREEN_LOG
-    {
-        printf("DC99: main() reached\n");
-        const char* tests[] = {"/cd", "/cd/assets", "/cd/assets/fonts/Kanit/Kanit-Regular.ttf",
-                               "/cd/ASSETS/FONTS/KANIT/KANIT-REGULAR.TTF", "/cd/1ST_READ.BIN"};
-        for(auto t: tests) {
-            struct stat st;
-            int sr = stat(t, &st);
-            int se = errno;
-            file_t f = fs_open(t, O_RDONLY);
-            printf("%s\n  stat=%d errno=%d size=%ld open=%s\n", t, sr, se,
-                   sr == 0 ? (long) st.st_size : -1L, f >= 0 ? "OK" : "FAIL");
-            if(f >= 0) fs_close(f);
-        }
-        file_t d = fs_open("/cd", O_RDONLY | O_DIR);
-        printf("/cd listing:");
-        if(d >= 0) {
-            const dirent_t* e; int n = 0;
-            while((e = fs_readdir(d)) && n < 8) { printf(" %s", e->name); n++; }
-            fs_close(d);
-        } else printf(" (open dir failed)");
-        const char* f = "/cd/assets/fonts/Kanit/Kanit-Regular.ttf";
-        printf("\nengine exists(font)=%d\n", (int) kfs::path::exists(f));
-        printf("engine abs(/cd/assets)=%s\n", kfs::path::abs_path("/cd/assets").c_str());
-        printf("engine join=%s\n", kfs::path::norm_path(kfs::path::join("/cd/assets", "fonts/Kanit/Kanit-Regular.ttf")).c_str());
-        printf("DC99: holding 15s for photo\n");
-        thd_sleep(15000);
-        atexit([]() { printf("DC99: exited - holding 30s\n"); thd_sleep(30000); });
-    }
+    dc99::start();
 #endif
     void* platform_state = nullptr;
 #endif
