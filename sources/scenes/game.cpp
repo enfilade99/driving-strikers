@@ -728,12 +728,12 @@ static struct StadiumConfig {
     std::function<void (LevelState*, GameScene*, smlt::StagePtr)> post_load;
     std::function<void (LevelState*, GameScene*, smlt::StagePtr, float)> update;
 } stadium_configs [] = {
-    {"Lapland Village", "assets/models/stadium0/Opaque.dcm", "assets/models/stadium0/MeshCollision.dcm", "assets/models/stadium0/MeshTriggerGoals.obj", &post_load_holiday, &update_holiday},
-    {"Blue Sky Beach", "assets/models/stadium1/Opaque.dcm", "assets/models/stadium0/MeshCollision.dcm", "assets/models/stadium0/MeshTriggerGoals.obj", &post_load_beach, &update_beach},
-    {"Red Hot Rocks", "assets/models/stadium2/Opaque.dcm", "assets/models/stadium0/MeshCollision.dcm", "assets/models/stadium0/MeshTriggerGoals.obj", &post_load_redhotrocks, &update_redhotrocks},
-    {"Moon Light City", "assets/models/stadium3/Opaque.dcm", "assets/models/stadium3/MeshCollision.dcm", "assets/models/stadium0/MeshTriggerGoals.obj", &post_load_city, &update_city},
+    {"Lapland Village", "assets/models/stadium0/Opaque.dcm", "assets/models/stadium0/MeshCollision.obj", "assets/models/stadium0/MeshTriggerGoals.obj", &post_load_holiday, &update_holiday},
+    {"Blue Sky Beach", "assets/models/stadium1/Opaque.dcm", "assets/models/stadium0/MeshCollision.obj", "assets/models/stadium0/MeshTriggerGoals.obj", &post_load_beach, &update_beach},
+    {"Red Hot Rocks", "assets/models/stadium2/Opaque.dcm", "assets/models/stadium0/MeshCollision.obj", "assets/models/stadium0/MeshTriggerGoals.obj", &post_load_redhotrocks, &update_redhotrocks},
+    {"Moon Light City", "assets/models/stadium3/Opaque.dcm", "assets/models/stadium3/MeshCollision.obj", "assets/models/stadium0/MeshTriggerGoals.obj", &post_load_city, &update_city},
     {"Cobblestone Castle", "assets/models/stadiumX/opaque.dcm", "assets/models/stadiumX/collision.dcm", "assets/models/stadiumX/goals.obj", &post_load_castle, &update_castle},
-    {"Sky High Hoops", "assets/models/stadium4/Opaque.dcm", "assets/models/stadium4/MeshCollision.dcm", "assets/models/stadium4/MeshTriggerGoals.obj", &post_load_skyhigh, &update_skyhigh}
+    {"Sky High Hoops", "assets/models/stadium4/Opaque.dcm", "assets/models/stadium4/MeshCollision.obj", "assets/models/stadium4/MeshTriggerGoals.obj", &post_load_skyhigh, &update_skyhigh}
 };
 
 const static smlt::Vec3 GRAVITY(0.0f, -50.0f, 0.0f);
