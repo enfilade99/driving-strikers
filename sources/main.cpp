@@ -468,7 +468,7 @@ int main(int argc, char* argv[]) {
         file_t d = fs_open("/cd", O_RDONLY | O_DIR);
         printf("/cd listing:");
         if(d >= 0) {
-            dirent_t* e; int n = 0;
+            const dirent_t* e; int n = 0;
             while((e = fs_readdir(d)) && n < 8) { printf(" %s", e->name); n++; }
             fs_close(d);
         } else printf(" (open dir failed)");
