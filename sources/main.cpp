@@ -451,6 +451,15 @@ void android_main(struct android_app* platform_state) {
 
 #else
 int main(int argc, char* argv[]) {
+#ifdef __DREAMCAST__
+    /* DC99: make sure the disc is mounted and readable before the engine
+     * starts looking for files (up to ~5s, normally instant) */
+    for(int i = 0; i < 50; ++i) {
+        file_t probe = fs_open("/cd/assets/fonts/Kanit/Kanit-Regular.ttf", O_RDONLY);
+        if(probe >= 0) { fs_close(probe); break; }
+        thd_sleep(100);
+    }
+#endif
 #ifdef DC99_SCREEN_LOG
     {
         printf("DC99: main() reached\n");
