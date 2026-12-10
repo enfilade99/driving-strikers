@@ -61,3 +61,16 @@ new = """    if(fheader.version == 0) {
 s = s.replace(old, new, 1)
 open(p, "w").write(s)
 print("patched", p)
+
+
+# DC99: use the portable maths paths (as on PC) instead of the Dreamcast-only
+# hardware shortcuts - the DC paths make the physics unstable on current KOS.
+for rel in ["deps/bounce/include/bounce/common/math/vec3.h",
+            "simulant/math/quaternion.h", "simulant/math/vec2.h", "simulant/math/vec4.h",
+            "simulant/math/mat4.h", "simulant/math/aabb.cpp"]:
+    p = root + "/" + rel
+    s = open(p).read()
+    n = s.count("#ifdef __DREAMCAST__")
+    s = s.replace("#ifdef __DREAMCAST__", "#if 0 /* DC99: portable path */")
+    open(p, "w").write(s)
+    print("portable maths:", rel, n)
