@@ -15,6 +15,9 @@
 
 namespace dc99 {
 
+static inline size_t slen(const char* s, size_t max) {
+    size_t n = 0; while(n < max && s[n]) ++n; return n;
+}
 static inline uint32_t rd32(const std::string& s, size_t o) {
     uint32_t v; std::memcpy(&v, s.data() + o, 4); return v;
 }
@@ -63,7 +66,7 @@ inline std::string dcm_v0_to_v1(const std::string& in) {
     for(int i = 0; i < mat_count; ++i) {
         if(p + MAT > in.size()) return {};
         const char* name = in.data() + p;
-        put_data_header(out, (uint8_t) i, name, strnlen(name, 32));
+        put_data_header(out, (uint8_t) i, name, slen(name, 32));
         out.append(in, p + 32, MAT - 32);
         p += MAT;
     }
@@ -83,7 +86,7 @@ inline std::string dcm_v0_to_v1(const std::string& in) {
     size_t vsz = pos_sz + tex_sz + col_sz + nrm_sz;
 
     size_t sub_count_at = out.size() + 130;  /* patched after we know the real count */
-    put_data_header(out, 0, mname, strnlen(mname, 32));
+    put_data_header(out, 0, mname, slen(mname, 32));
     out.push_back((char) sub_count);
     put32(out, vcount);
 
