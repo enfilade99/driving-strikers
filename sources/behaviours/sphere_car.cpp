@@ -162,6 +162,16 @@ void SphereCarBehaviour::apply_friction(float dt) {
     auto local_vel = inv * ball_body_->linear_velocity();
     local_vel.x *= 0.9f + (smlt::fast_divide(drift, 10.0f));
     if(is_grounded_) {
+#if defined(DC99_SCREEN_LOG) || defined(DC99_PHYS_PROBE)
+        static int fn = 0;
+        if((++fn % 30) == 1) {
+            auto q = car_body_->rotation(); auto v0 = ball_body_->linear_velocity();
+            auto v1 = car_body_->rotation() * local_vel;
+            printf("DC99FRIC q=(%.3f,%.3f,%.3f,%.3f) |q|2=%.4f inv=(%.3f,%.3f,%.3f,%.3f) v0=(%.1f,%.1f,%.1f) local=(%.1f,%.1f,%.1f) v1=(%.1f,%.1f,%.1f) fd=%.4f\n",
+                   q.x, q.y, q.z, q.w, q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w, inv.x, inv.y, inv.z, inv.w,
+                   v0.x, v0.y, v0.z, local_vel.x, local_vel.y, local_vel.z, v1.x, v1.y, v1.z, smlt::fast_divide(drift, 10.0f));
+        }
+#endif
         ball_body_->set_linear_velocity(car_body_->rotation() * local_vel);
     }
 }
