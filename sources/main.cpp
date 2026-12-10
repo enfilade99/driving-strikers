@@ -472,8 +472,13 @@ int main(int argc, char* argv[]) {
             while((e = fs_readdir(d)) && n < 8) { printf(" %s", e->name); n++; }
             fs_close(d);
         } else printf(" (open dir failed)");
-        printf("\nDC99: holding 20s for photo\n");
-        thd_sleep(20000);
+        const char* f = "/cd/assets/fonts/Kanit/Kanit-Regular.ttf";
+        printf("\nengine exists(font)=%d\n", (int) kfs::path::exists(f));
+        printf("engine abs(/cd/assets)=%s\n", kfs::path::abs_path("/cd/assets").c_str());
+        printf("engine join=%s\n", kfs::path::norm_path(kfs::path::join("/cd/assets", "fonts/Kanit/Kanit-Regular.ttf")).c_str());
+        printf("DC99: holding 15s for photo\n");
+        thd_sleep(15000);
+        atexit([]() { printf("DC99: exited - holding 30s\n"); thd_sleep(30000); });
     }
 #endif
     void* platform_state = nullptr;

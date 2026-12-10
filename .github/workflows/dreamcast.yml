@@ -43,6 +43,8 @@ jobs:
           sed -i '/^extern unsigned long end;$/d' simulant/platforms/dreamcast/platform.cpp
           # New KOS renamed fs_dcload_detected -> syscall_dcload_detected
           sed -i 's/fs_dcload_detected/syscall_dcload_detected/g' simulant/platforms/dreamcast/profiler.c
+          # DC99: on Dreamcast, if stat() fails, fall back to opening the file
+          python3 "$GITHUB_WORKSPACE/tools/patch_engine.py" /simulant
 
       - name: Build Simulant engine
         run: |
