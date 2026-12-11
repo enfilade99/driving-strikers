@@ -271,6 +271,9 @@ ENDIF()
 #)
 
 target_link_options(driving-strikers PRIVATE "-Wl,-Map,${CMAKE_BUILD_TYPE}.map")
+if(DC99_SCREEN_LOG)
+    target_link_options(driving-strikers PRIVATE "-Wl,--wrap=abort")
+endif()
 
 # On the Dreamcast it's important to move debugging symbols
 # from the .elf to a separate file otherwise the generated .elf

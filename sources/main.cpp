@@ -121,6 +121,16 @@ static void* watchdog(void*) {
     }
     return nullptr;
 }
+}  // namespace dc99
+extern "C" void __real_abort(void);
+extern "C" void __wrap_abort(void) {
+    void* caller = __builtin_return_address(0);
+    printf("DC99: abort() called from %p\n", caller);
+    dc99::dump("abort");
+    thd_sleep(30000);
+    __real_abort();
+}
+namespace dc99 {
 static void print_mem(const char* tag) {
     struct mallinfo mi = mallinfo();
     printf("DC99MEM %s: heap=%d used=%d free=%d\n", tag, mi.arena, mi.uordblks, mi.fordblks);

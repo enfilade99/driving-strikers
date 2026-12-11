@@ -98,6 +98,7 @@ jobs:
           mkdir -p ../out/screenlog
           "$KOS_BASE/utils/scramble/scramble" ds_log.bin ../out/screenlog/1ST_READ.BIN
           cp driving-strikers.elf ../out/screenlog/
+          cp Release.map ../out/screenlog/ || true
 
       - uses: actions/upload-artifact@v4
         with:
