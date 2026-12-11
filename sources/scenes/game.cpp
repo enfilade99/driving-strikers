@@ -1793,16 +1793,31 @@ void GameScene::update(float dt) {
         fps_monitor_->set_value((fps / 60.0f) * 100.0f);
     }
 
+#ifdef DC99_SCREEN_LOG
+    {
+        static float acc = 0; acc += dt;
+        if(acc >= 1.0f) {
+            acc = 0;
+            printf("DC99PERF tris %u calls %u\n", (unsigned) get_app()->stats->polygons_rendered(),
+                   (unsigned) get_app()->stats->subactors_rendered());
+        }
+    }
+#endif
     if(fps_label_) {   /* DC99: once a second show average fps and the slowest frame */
         fps_window_ += dt; fps_frames_++;
         if(dt > fps_worst_) fps_worst_ = dt;
         if(fps_window_ >= 1.0f) {
             extern float dc99_ms[6];
             extern float dc99_audio_pct;
-            char buf[112];
+            char buf[160];
             snprintf(buf, sizeof(buf), "%d fps worst %d | phys %d logic %d late %d draw %d gpu %d | music %d%%",
                      (int) (fps_frames_ / fps_window_ + 0.5f), (int) (fps_worst_ * 1000.0f),
                      (int) dc99_ms[0], (int) dc99_ms[1], (int) dc99_ms[2], (int) dc99_ms[3], (int) dc99_ms[4], (int) dc99_audio_pct);
+            {
+                size_t l = strlen(buf);
+                snprintf(buf + l, sizeof(buf) - l, " | tris %u calls %u",
+                         (unsigned) get_app()->stats->polygons_rendered(), (unsigned) get_app()->stats->subactors_rendered());
+            }
             fps_label_->set_text(buf);
             fps_window_ = 0.0f; fps_worst_ = 0.0f; fps_frames_ = 0;
 #ifdef __DREAMCAST__
