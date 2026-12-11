@@ -1,3 +1,4 @@
+#include <malloc.h>
 // Copyright (C) 2025 Reality Jump and LD2K
 //
 // This program is free software: you can redistribute it and/or modify
@@ -1739,7 +1740,7 @@ void GameScene::update(float dt) {
         static float played = 0.0f;
         if(status_ == GAME_STATUS_PLAYING) {
             played += dt;
-            if(played > 6.0f) { played = -1000.0f; printf("DC99: auto goal\n"); score_team_a(); }
+            if(played > 6.0f) { played = -1000.0f; printf("DC99: auto goal\n"); { struct mallinfo mi = mallinfo(); printf("DC99MEM before goal: heap=%d used=%d free=%d\n", mi.arena, mi.uordblks, mi.fordblks); } score_team_a(); }
         }
     }
 #endif

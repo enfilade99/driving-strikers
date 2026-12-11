@@ -75,6 +75,9 @@ PSP_HEAP_THRESHOLD_SIZE_KB(1024);
 #include <dc/maple/controller.h>
 #include <stdio.h>
 #include <atomic>
+#include <malloc.h>
+#include <exception>
+#include <new>
 extern volatile unsigned long dc99_frame_counter;
 namespace dc99 {
 static const int LINES = 34, WIDTH = 52;
@@ -118,7 +121,32 @@ static void* watchdog(void*) {
     }
     return nullptr;
 }
+static void print_mem(const char* tag) {
+    struct mallinfo mi = mallinfo();
+    printf("DC99MEM %s: heap=%d used=%d free=%d\n", tag, mi.arena, mi.uordblks, mi.fordblks);
+}
+static void on_terminate() {
+    printf("DC99: terminate called\n");
+    if(auto e = std::current_exception()) {
+        try { std::rethrow_exception(e); }
+        catch(const std::exception& ex) { printf("DC99: uncaught exception: %s\n", ex.what()); }
+        catch(...) { printf("DC99: uncaught non-std exception\n"); }
+    }
+    print_mem("at terminate");
+    dump("terminate");
+    thd_sleep(30000);
+    abort();
+}
+static void on_out_of_memory() {
+    printf("DC99: OUT OF MEMORY\n");
+    print_mem("at OOM");
+    dump("out of memory");
+    thd_sleep(30000);
+    abort();
+}
 static void start() {
+    std::set_terminate(on_terminate);
+    std::set_new_handler(on_out_of_memory);
     smlt::get_logger("/")->add_handler(std::make_shared<RingHandler>());
     thd_create(true, watchdog, nullptr);
 }
