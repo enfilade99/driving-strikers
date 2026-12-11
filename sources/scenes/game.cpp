@@ -1787,10 +1787,11 @@ void GameScene::update(float dt) {
         if(dt > fps_worst_) fps_worst_ = dt;
         if(fps_window_ >= 1.0f) {
             extern float dc99_ms[6];
-            char buf[96];
-            snprintf(buf, sizeof(buf), "%d fps worst %d | phys %d logic %d late %d draw %d gpu %d",
+            extern float dc99_audio_pct;
+            char buf[112];
+            snprintf(buf, sizeof(buf), "%d fps worst %d | phys %d logic %d late %d draw %d gpu %d | music %d%%",
                      (int) (fps_frames_ / fps_window_ + 0.5f), (int) (fps_worst_ * 1000.0f),
-                     (int) dc99_ms[0], (int) dc99_ms[1], (int) dc99_ms[2], (int) dc99_ms[3], (int) dc99_ms[4]);
+                     (int) dc99_ms[0], (int) dc99_ms[1], (int) dc99_ms[2], (int) dc99_ms[3], (int) dc99_ms[4], (int) dc99_audio_pct);
             fps_label_->set_text(buf);
             fps_window_ = 0.0f; fps_worst_ = 0.0f; fps_frames_ = 0;
         }

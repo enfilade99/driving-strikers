@@ -111,3 +111,42 @@ for a, b in reps:
     s = s.replace(a, b, 1)
 open(p, "w").write(s)
 print("patched", p, "(frame timing)")
+
+
+# DC99: audio thread - sleep instead of busy-yield, and measure its CPU use
+p = root + "/simulant/sound.cpp"
+s = open(p).read()
+a = """        if(dt < update_rate) {
+            thread::yield();
+            continue;
+        }
+"""
+assert a in s, "audio wait anchor missing"
+s = s.replace(a, """        if(dt < update_rate) {
+            thread::sleep(5);
+            continue;
+        }
+        uint64_t dc99_a0 = get_app()->time_keeper->now_in_us();
+""", 1)
+b = """        last_time = now;
+    }
+
+    S_INFO("Stopping audio thread");"""
+assert b in s, "audio loop end anchor missing"
+s = s.replace(b, """        last_time = now;
+        {
+            static uint64_t win_start = 0, busy = 0;
+            uint64_t a1 = get_app()->time_keeper->now_in_us();
+            busy += a1 - dc99_a0;
+            if(!win_start) win_start = a1;
+            if(a1 - win_start >= 1000000) {
+                ::dc99_audio_pct = 100.0f * float(busy) / float(a1 - win_start);
+                busy = 0; win_start = a1;
+            }
+        }
+    }
+
+    S_INFO("Stopping audio thread");""", 1)
+s = s.replace("namespace smlt {", "float dc99_audio_pct = 0.0f;\nnamespace smlt {", 1)
+open(p, "w").write(s)
+print("patched", p, "(audio thread)")
