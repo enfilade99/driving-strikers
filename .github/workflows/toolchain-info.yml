@@ -12,4 +12,8 @@ jobs:
           grep -nE 'FLAGS|m4-|fast-math|fsrra|fsca' "$KOS_BASE/utils/cmake/kallistios.toolchain.cmake" "$KOS_BASE/environ_base.sh" "$KOS_BASE/kernel/arch/dreamcast/environ_dreamcast.sh" 2>/dev/null | head -40
           sh-elf-gcc -print-multi-lib
           git -C "$KOS_BASE" log -1 --format='KOS %h %ad' --date=short || true
+          git -C "$KOS_BASE" remote -v || true
+          echo "=== sq_unlock"; grep -n 'void sq_unlock' -A16 "$KOS_BASE/kernel/arch/dreamcast/hardware/sq.c"
+          echo "=== sq_lock"; grep -n 'sq_lock(void' -A22 "$KOS_BASE/kernel/arch/dreamcast/hardware/sq.c"
+          echo "=== callers"; grep -rln 'sq_lock\|sq_unlock' "$KOS_BASE/kernel" | head -20
         shell: bash
