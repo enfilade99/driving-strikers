@@ -150,3 +150,29 @@ s = s.replace(b, """        last_time = now;
 s = s.replace("namespace smlt {", "float dc99_audio_pct = 0.0f;\nnamespace smlt {", 1)
 open(p, "w").write(s)
 print("patched", p, "(audio thread)")
+
+
+# DC99: log calls below the current level used to build their text (string
+# formatting + allocations) before being thrown away - hundreds per frame in
+# the renderer. Check the level first.
+import re
+p = root + "/simulant/logging.h"
+s = open(p).read()
+n = 0
+for lvl, fn in (("VERBOSE", "verbose"), ("DEBUG", "debug"), ("INFO", "info")):
+    pat = re.compile(r"#define S_%s\(str, \.\.\.\) \\\n    smlt::%s\((_F\(str\)\.format\(__VA_ARGS__\)[^\n]*)\)\n" % (lvl, fn))
+    s, k = pat.subn(lambda m: "#define S_%s(str, ...) \\\n    do { if(smlt::dc99_log_level >= smlt::LOG_LEVEL_%s) smlt::%s(%s); } while(0)\n" % (lvl, lvl, fn, m.group(1)), s)
+    n += k
+assert n == 6, "log macro patch matched %d" % n
+s = s.replace("class Logger;", "class Logger;\nextern int dc99_log_level;", 1)
+a = """    void set_level(LogLevel level) {
+        level_ = level;"""
+assert a in s
+s = s.replace(a, a + """
+        if(name_ == "/") dc99_log_level = level;""", 1)
+open(p, "w").write(s)
+p = root + "/simulant/logging.cpp"
+s = open(p).read()
+s = s.replace("namespace smlt {", "namespace smlt {\nint dc99_log_level = LOG_LEVEL_DEBUG;", 1)
+open(p, "w").write(s)
+print("patched logging (level check before formatting)")
