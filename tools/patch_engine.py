@@ -77,3 +77,28 @@ s = s.replace(old, """    const Vec3 quat_vector(q.x, q.y, q.z);  /* DC99: no al
     const Vec3 uuv = quat_vector.cross(uv);""", 1)
 open(p, "w").write(s)
 print("patched", p)
+
+
+# DC99: NullPartitioner erased find_if() results without checking for end().
+# Removing any non-light node did lights_.erase(end()) - undefined behaviour that
+# GCC 15's libstdc++ turns into abort(). This froze the game after every goal.
+p = root + "/simulant/partitioners/null_partitioner.cpp"
+s = open(p).read()
+old = """        geometry_.erase(std::find_if(geometry_.begin(), geometry_.end(),
+                                     [=](const StageNode* ent) -> bool {
+            return ent == write.node;
+        }));
+        lights_.erase(std::find_if(lights_.begin(), lights_.end(),
+                                   [=](const Light* ent) -> bool {
+            return ent == write.node;
+        }));"""
+new = """        auto git = std::find_if(geometry_.begin(), geometry_.end(),
+                                [=](const StageNode* ent) -> bool { return ent == write.node; });
+        if(git != geometry_.end()) geometry_.erase(git);   /* DC99: never erase end() */
+        auto lit = std::find_if(lights_.begin(), lights_.end(),
+                                [=](const Light* ent) -> bool { return ent == write.node; });
+        if(lit != lights_.end()) lights_.erase(lit);"""
+assert old in s, "null partitioner block not found"
+s = s.replace(old, new, 1)
+open(p, "w").write(s)
+print("patched", p)
