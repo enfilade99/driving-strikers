@@ -1798,8 +1798,8 @@ void GameScene::update(float dt) {
         static float acc = 0; acc += dt;
         if(acc >= 1.0f) {
             acc = 0;
-            printf("DC99PERF tris %u calls %u\n", (unsigned) get_app()->stats->polygons_rendered(),
-                   (unsigned) get_app()->stats->subactors_rendered());
+            printf("DC99PERF tris %u calls %u\n", (unsigned) smlt::get_app()->stats->polygons_rendered(),
+                   (unsigned) smlt::get_app()->stats->subactors_rendered());
         }
     }
 #endif
@@ -1816,7 +1816,7 @@ void GameScene::update(float dt) {
             {
                 size_t l = strlen(buf);
                 snprintf(buf + l, sizeof(buf) - l, " | tris %u calls %u",
-                         (unsigned) get_app()->stats->polygons_rendered(), (unsigned) get_app()->stats->subactors_rendered());
+                         (unsigned) smlt::get_app()->stats->polygons_rendered(), (unsigned) smlt::get_app()->stats->subactors_rendered());
             }
             fps_label_->set_text(buf);
             fps_window_ = 0.0f; fps_worst_ = 0.0f; fps_frames_ = 0;
