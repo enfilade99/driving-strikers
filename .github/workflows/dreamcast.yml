@@ -84,6 +84,9 @@ jobs:
           cp out/driving-strikers.bin out/1ST_READ_unscrambled.bin
           cp build/driving-strikers* out/ 2>/dev/null || true
           cp -r disc tools/ds_cdi_patch.py tools/dcm_convert.py out/
+          ELF=build/driving-strikers; [ -f "$ELF" ] || ELF=build/driving-strikers.elf
+          sh-elf-nm -n --defined-only "$ELF" | awk '$2 ~ /^[tTwW]$/ {print $1}' | python3 -c "import sys,struct; a=sorted(set(int(l,16) for l in sys.stdin if l.strip())); open('out/disc/assets/dc99/funcs.bin','wb').write(b''.join(struct.pack('<I',x) for x in a)); print(len(a),'functions')"
+          sh-elf-nm -n -C --defined-only "$ELF" > out/funcs.txt
           ls -l out
 
       - name: Build screen-log debug variant

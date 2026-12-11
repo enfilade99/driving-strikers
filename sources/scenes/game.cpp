@@ -1346,6 +1346,17 @@ void GameScene::load() {
         fps_label_->move_to(8.0f, window->height() - 12.0f);
         fps_label_->set_padding(4, 4, 2, 2);
         fps_label_->set_background_colour(smlt::Colour(0.0f, 0.0f, 0.0f, 0.75f));
+#ifdef __DREAMCAST__
+        extern void dc99_prof_start();
+        dc99_prof_start();
+        for(int i = 0; i < DC99_PROF_LINES; ++i) {
+            prof_label_[i] = overlay_->ui->new_widget_as_label(i ? "" : "profiling...");
+            prof_label_[i]->set_anchor_point(0.0f, 1.0f);
+            prof_label_[i]->move_to(8.0f, window->height() - 44.0f - 22.0f * i);
+            prof_label_[i]->set_padding(4, 4, 1, 1);
+            prof_label_[i]->set_background_colour(smlt::Colour(0.0f, 0.0f, 0.0f, 0.75f));
+        }
+#endif
     }
 
     if(USE_DYNAMIC_LIGHTING) {
@@ -1794,6 +1805,15 @@ void GameScene::update(float dt) {
                      (int) dc99_ms[0], (int) dc99_ms[1], (int) dc99_ms[2], (int) dc99_ms[3], (int) dc99_ms[4], (int) dc99_audio_pct);
             fps_label_->set_text(buf);
             fps_window_ = 0.0f; fps_worst_ = 0.0f; fps_frames_ = 0;
+#ifdef __DREAMCAST__
+            if(++prof_ticks_ >= 3 && prof_label_[0]) {   /* profiler: 3-second windows */
+                extern int dc99_prof_report(char (*out)[64], int max);
+                char lines[DC99_PROF_LINES][64];
+                int n = dc99_prof_report(lines, DC99_PROF_LINES);
+                for(int i = 0; i < DC99_PROF_LINES; ++i) prof_label_[i]->set_text(i < n ? lines[i] : "");
+                prof_ticks_ = 0;
+            }
+#endif
         }
     }
 

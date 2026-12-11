@@ -20,6 +20,118 @@
 
 KOS_INIT_FLAGS(INIT_DEFAULT | INIT_NET);  // DC99: new KOS no longer starts networking by default
 
+/* ---- DC99 sampling profiler -------------------------------------------
+ * A high-priority thread wakes ~1000x a second and notes which function each
+ * runnable thread was executing. The game scene shows the top functions on
+ * screen; addresses are matched to names with funcs.txt from the build. */
+namespace dc99prof {
+static uint32_t* funcs = nullptr;     /* sorted function start addresses */
+static uint32_t nfuncs = 0;
+static uint32_t* counts = nullptr;
+static bool bucketed = false;         /* no funcs.bin: 256-byte buckets */
+static const uint32_t BASE = 0x8c010000, NBUCKETS = 32768;
+struct Thr { char label[16]; uint32_t n; };
+static Thr thr[12]; static int nthr = 0;
+static volatile uint32_t total = 0, idle = 0;
+static volatile bool reset_req = false;
+static kthread_t* self = nullptr;
+static kthread_t* ready[8]; static int nready = 0; static bool other_ready = false;
+
+static int index_of(uint32_t pc) {
+    if(bucketed) {
+        if(pc < BASE) return -1;
+        uint32_t i = (pc - BASE) >> 8;
+        return i < NBUCKETS ? (int) i : -1;
+    }
+    if(!nfuncs || pc < funcs[0]) return -1;
+    uint32_t lo = 0, hi = nfuncs - 1;
+    while(lo < hi) { uint32_t mid = (lo + hi + 1) / 2; if(funcs[mid] <= pc) lo = mid; else hi = mid - 1; }
+    return (int) lo;
+}
+
+static int collect(kthread_t* t, void*) {
+    if(t == self || nready >= 8) return 0;
+    if(t->state != STATE_READY && t->state != STATE_RUNNING) return 0;
+    if(strcmp(t->label, "[idle]") != 0) other_ready = true;
+    ready[nready++] = t;
+    return 0;
+}
+
+static void* run(void*) {
+    while(true) {
+        thd_sleep(1);
+        if(reset_req) {
+            memset(counts, 0, sizeof(uint32_t) * (bucketed ? NBUCKETS : nfuncs));
+            for(int i = 0; i < nthr; ++i) thr[i].n = 0;
+            total = idle = 0; reset_req = false;
+        }
+        nready = 0; other_ready = false;
+        thd_each(&collect, nullptr);
+        ++total;
+        if(!other_ready) { ++idle; continue; }
+        for(int r = 0; r < nready; ++r) {
+            kthread_t* t = ready[r];
+            if(strcmp(t->label, "[idle]") == 0) continue;
+            int i = index_of(t->context.pc);
+            if(i >= 0) ++counts[i];
+            int k = 0;
+            while(k < nthr && strncmp(thr[k].label, t->label, 15) != 0) ++k;
+            if(k == nthr && nthr < 12) { strncpy(thr[k].label, t->label, 15); thr[k].label[15] = 0; thr[k].n = 0; ++nthr; }
+            if(k < nthr) ++thr[k].n;
+        }
+    }
+    return nullptr;
+}
+}
+
+void dc99_prof_start() {
+    using namespace dc99prof;
+    if(self) return;
+    FILE* f = fopen("/cd/assets/dc99/funcs.bin", "rb");
+    if(f) {
+        fseek(f, 0, SEEK_END); long sz = ftell(f); fseek(f, 0, SEEK_SET);
+        funcs = (uint32_t*) malloc(sz);
+        nfuncs = funcs ? fread(funcs, 4, sz / 4, f) : 0;
+        fclose(f);
+    }
+    bucketed = (nfuncs == 0);
+    counts = (uint32_t*) calloc(bucketed ? NBUCKETS : nfuncs, sizeof(uint32_t));
+    if(!counts) return;
+    self = thd_create(0, run, nullptr);
+    if(self) thd_set_prio(self, 1);
+}
+
+/* Fills up to max lines of text; resets the counts for the next window. */
+int dc99_prof_report(char (*out)[64], int max) {
+    using namespace dc99prof;
+    if(!self || !total) return 0;
+    uint32_t tot = total, n = bucketed ? NBUCKETS : nfuncs;
+    int lines = 0;
+    char* p = out[lines]; int left = 64;
+    int w = snprintf(p, left, "cpu idle %d%%", (int) (100 * idle / tot));
+    for(int k = 0; k < nthr && w < left; ++k) {
+        if(thr[k].n * 100 / tot < 2) continue;
+        w += snprintf(p + w, left - w, " %s %d%%", thr[k].label, (int) (100 * thr[k].n / tot));
+    }
+    ++lines;
+    static uint32_t shown[16]; int ns = 0;
+    while(lines < max && ns < 16) {
+        uint32_t best = 0, bi = 0;
+        for(uint32_t i = 0; i < n; ++i) {
+            if(counts[i] <= best) continue;
+            bool dup = false; for(int j = 0; j < ns; ++j) if(shown[j] == i) dup = true;
+            if(!dup) { best = counts[i]; bi = i; }
+        }
+        if(!best) break;
+        shown[ns++] = bi;
+        uint32_t addr = bucketed ? BASE + (bi << 8) : funcs[bi];
+        snprintf(out[lines++], 64, "%08lx %d%%", (unsigned long) addr, (int) (100 * best / tot));
+    }
+    reset_req = true;
+    return lines;
+}
+/* ---------------------------------------------------------------------- */
+
 #elif defined(__PSP__)
 #include <pspkernel.h>
 #include <pspdebug.h>

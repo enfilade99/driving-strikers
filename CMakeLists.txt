@@ -201,9 +201,7 @@ IF(PLATFORM_DREAMCAST)
     SET(CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO} -mfsrra -mfsca -ffast-math")
 ENDIF()
 
-IF(NOT PLATFORM_PSP)
-    SET(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -s")
-ENDIF()
+# DC99: keep symbols in the ELF (1ST_READ.BIN is made with objcopy, so it is unaffected)
 
 # This should happen automatically, but, it doesn't seem to on the Dreamcast
 if (NOT CMAKE_BUILD_TYPE MATCHES Debug)
