@@ -36,32 +36,6 @@ open(p, "w").write(s)
 print("patched", p)
 
 
-# DC99: read retail-disc v0 .dcm models by converting them to v1 in memory
-import os, shutil
-here = os.path.dirname(os.path.abspath(__file__))
-shutil.copy(os.path.join(here, "engine", "dcm_v0.h"), root + "/simulant/loaders/dcm_v0.h")
-p = root + "/simulant/loaders/dcm_loader.cpp"
-s = open(p).read()
-s = s.replace('#include "dcm.h"', '#include "dcm.h"\n#include "dcm_v0.h"\n#include <sstream>\n#include <iterator>', 1)
-old = "    if(fheader.version != DCM_CURRENT_VERSION) {"
-assert old in s, "dcm version check not found"
-new = """    if(fheader.version == 0) {
-        /* DC99: old model format from the retail disc - convert to v1 */
-        data_->clear();
-        data_->seekg(0);
-        std::string raw((std::istreambuf_iterator<char>(*data_)), std::istreambuf_iterator<char>());
-        std::string conv = dc99::dcm_v0_to_v1(raw);
-        if(!conv.empty()) {
-            data_ = std::make_shared<std::istringstream>(conv);
-            data_->read((char*) &fheader, sizeof(FileHeader));
-        }
-    }
-
-""" + old
-s = s.replace(old, new, 1)
-open(p, "w").write(s)
-print("patched", p)
-
 
 # DC99: quaternion * vector read q.x/y/z through a Vec3* cast (strict-aliasing
 # violation). GCC 15 reorders those reads, giving garbage rotations -> cars

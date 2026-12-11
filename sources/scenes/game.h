@@ -305,6 +305,8 @@ private:
     smlt::ui::Image* countdown_image_ = nullptr;
 
     smlt::ui::ProgressBar* fps_monitor_ = nullptr;
+    smlt::ui::Label* fps_label_ = nullptr;   /* DC99: numeric fps + worst frame */
+    float fps_window_ = 0.0f, fps_worst_ = 0.0f; int fps_frames_ = 0;
 
     std::shared_ptr<int> scene_alive_check_ = std::make_shared<int>(1);
 

@@ -83,7 +83,7 @@ jobs:
           "$KOS_BASE/utils/scramble/scramble" out/driving-strikers.bin out/1ST_READ.BIN
           cp out/driving-strikers.bin out/1ST_READ_unscrambled.bin
           cp build/driving-strikers* out/ 2>/dev/null || true
-          cp -r disc tools/ds_cdi_patch.py out/
+          cp -r disc tools/ds_cdi_patch.py tools/dcm_convert.py out/
           ls -l out
 
       - name: Build screen-log debug variant

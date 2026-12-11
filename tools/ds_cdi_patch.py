@@ -14,6 +14,8 @@ ISO9660 and Joliet tables, and every written sector gets correct EDC/ECC.
 The original CDI is never modified.
 """
 import os, shutil, struct, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dcm_convert
 
 # ---------- EDC / ECC (ECMA-130) ----------
 EDC_TAB = []
@@ -149,11 +151,40 @@ def main():
                 sys.exit(f"Parent folder '{parent}' not found on disc.")
             adds.append((rel, [(f, open(os.path.join(top, f), 'rb').read()) for f in sorted(files)]))
 
-    # allocate sectors at the end of the padding: [pad][new dirs][new files][1ST_READ]
+    # every file record in every table: (table, name, extent, size, sector_lba, offset)
+    all_recs = []
+    def walk(t, dec, lba, size, path):
+        for name, ext, sz, isdir, slba, i in read_dir(lba, size, dec):
+            if name in ('\x00', '\x01') or not name:
+                continue
+            if isdir:
+                walk(t, dec, ext, sz, path + name + '/')
+            else:
+                all_recs.append((t, path + name, ext, sz, slba, i))
+    for t, (vd, dec, enc) in enumerate(vds):
+        walk(t, dec, struct.unpack('<I', vd[158:162])[0], struct.unpack('<I', vd[166:170])[0], '')
+
+    # old-format (v0) models -> convert to v1 (matched across tables by extent)
+    models = {}
+    for t, name, ext, sz, slba, i in all_recs:
+        if name.lower().endswith('.dcm') and ext not in models:
+            raw = b''.join(
+                d[off(ext + k):off(ext + k) + 2048] for k in range((sz + 2047) // 2048))[:sz]
+            if dcm_convert.is_v0(raw):
+                conv = dcm_convert.convert(raw)
+                if conv is None:
+                    sys.exit(f"Could not convert model {name}")
+                models[ext] = conv
+
+    # allocate sectors at the end of the padding: [pad][new dirs][new files][models][1ST_READ]
     end = boot_ext + (boot_size + 2047) // 2048
     need_boot = (len(boot) + 2047) // 2048
     cur = end - need_boot
     new_boot_ext = cur
+    model_ext = {}
+    for ext, conv in models.items():
+        cur -= (len(conv) + 2047) // 2048
+        model_ext[ext] = cur
     plan = []   # (rel, [(name, data, ext)], {table_index: dir_lba})
     for rel, files in adds:
         flist = []
@@ -193,6 +224,15 @@ def main():
     # boot file data + file data
     for k in range(need_boot):
         write_sector(new_boot_ext + k, boot[k * 2048:(k + 1) * 2048])
+    for old_ext, conv in models.items():
+        for k in range((len(conv) + 2047) // 2048):
+            write_sector(model_ext[old_ext] + k, conv[k * 2048:(k + 1) * 2048])
+    for t, name, ext, sz, slba, i in all_recs:
+        if ext in models:
+            ne, ns = model_ext[ext], len(models[ext])
+            s_ = get_sec(slba)
+            s_[i + 2:i + 10] = struct.pack('<I', ne) + struct.pack('>I', ne)
+            s_[i + 10:i + 18] = struct.pack('<I', ns) + struct.pack('>I', ns)
     for rel, flist, dirl in plan:
         for name, data, ext in flist:
             for k in range(max(1, (len(data) + 2047) // 2048)):
@@ -236,6 +276,8 @@ def main():
     print(f"1ST_READ.BIN {boot_size} -> {len(boot)} bytes")
     for rel, flist, _ in plan:
         print(f"Added {rel}/: " + ', '.join(n for n, _, _ in flist))
+    if models:
+        print(f"Converted {len(models)} 3D models to the current format")
 
 if __name__ == '__main__':
     main()
