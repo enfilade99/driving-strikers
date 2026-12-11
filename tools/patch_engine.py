@@ -76,3 +76,38 @@ assert old in s, "null partitioner block not found"
 s = s.replace(old, new, 1)
 open(p, "w").write(s)
 print("patched", p)
+
+
+# DC99: per-stage frame timing for the on-screen performance readout
+p = root + "/simulant/application.cpp"
+s = open(p).read()
+timing = """
+#include <chrono>
+float dc99_ms[6] = {0, 0, 0, 0, 0, 0};   /* fixed, update, late+gc, draw, swap, steps */
+static inline uint64_t dc99_now_us() {
+    return std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+"""
+s = s.replace("volatile unsigned long dc99_frame_counter = 0;", "volatile unsigned long dc99_frame_counter = 0;" + timing, 1)
+reps = [
+  ("    run_fixed_updates();\n    run_update(dt);\n",
+   "    uint64_t dc99_t0 = dc99_now_us();\n    run_fixed_updates();\n    uint64_t dc99_t1 = dc99_now_us();\n    run_update(dt);\n    uint64_t dc99_t2 = dc99_now_us();\n"),
+  ("            S_PROFILE_SECTION(\"compositor\");\n",
+   "            uint64_t dc99_t3 = dc99_now_us();\n            S_PROFILE_SECTION(\"compositor\");\n"),
+  ("            signal_pre_swap_();\n",
+   "            uint64_t dc99_t4 = dc99_now_us();\n            signal_pre_swap_();\n"),
+  ("            window_->swap_buffers();\n",
+   "            window_->swap_buffers();\n            uint64_t dc99_t5 = dc99_now_us();\n"
+   "            const float k = 0.05f; /* smoothed, in ms */\n"
+   "            dc99_ms[0] += k * ((dc99_t1 - dc99_t0) / 1000.0f - dc99_ms[0]);\n"
+   "            dc99_ms[1] += k * ((dc99_t2 - dc99_t1) / 1000.0f - dc99_ms[1]);\n"
+   "            dc99_ms[2] += k * ((dc99_t3 - dc99_t2) / 1000.0f - dc99_ms[2]);\n"
+   "            dc99_ms[3] += k * ((dc99_t4 - dc99_t3) / 1000.0f - dc99_ms[3]);\n"
+   "            dc99_ms[4] += k * ((dc99_t5 - dc99_t4) / 1000.0f - dc99_ms[4]);\n"),
+]
+for a, b in reps:
+    assert a in s, "timing anchor missing: " + a[:40]
+    s = s.replace(a, b, 1)
+open(p, "w").write(s)
+print("patched", p, "(frame timing)")

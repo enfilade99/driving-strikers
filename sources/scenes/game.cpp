@@ -1342,8 +1342,10 @@ void GameScene::load() {
         fps_monitor_->set_border_width(0);
 
         fps_label_ = overlay_->ui->new_widget_as_label("-- fps");
-        fps_label_->set_anchor_point(0.0f, 0.0f);
-        fps_label_->move_to(8.0f, 12.0f);
+        fps_label_->set_anchor_point(0.0f, 1.0f);
+        fps_label_->move_to(8.0f, window->height() - 12.0f);
+        fps_label_->set_padding(4, 4, 2, 2);
+        fps_label_->set_background_colour(smlt::Colour(0.0f, 0.0f, 0.0f, 0.75f));
     }
 
     if(USE_DYNAMIC_LIGHTING) {
@@ -1784,8 +1786,11 @@ void GameScene::update(float dt) {
         fps_window_ += dt; fps_frames_++;
         if(dt > fps_worst_) fps_worst_ = dt;
         if(fps_window_ >= 1.0f) {
-            char buf[48];
-            snprintf(buf, sizeof(buf), "%d fps  worst %d ms", (int) (fps_frames_ / fps_window_ + 0.5f), (int) (fps_worst_ * 1000.0f));
+            extern float dc99_ms[6];
+            char buf[96];
+            snprintf(buf, sizeof(buf), "%d fps worst %d | phys %d logic %d late %d draw %d gpu %d",
+                     (int) (fps_frames_ / fps_window_ + 0.5f), (int) (fps_worst_ * 1000.0f),
+                     (int) dc99_ms[0], (int) dc99_ms[1], (int) dc99_ms[2], (int) dc99_ms[3], (int) dc99_ms[4]);
             fps_label_->set_text(buf);
             fps_window_ = 0.0f; fps_worst_ = 0.0f; fps_frames_ = 0;
         }
