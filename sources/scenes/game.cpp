@@ -1734,6 +1734,15 @@ void GameScene::prepare_client() {
 }
 
 void GameScene::update(float dt) {
+#ifdef DC99_SCREEN_LOG
+    {   /* DC99 debug: auto-score 6s into play so the goal sequence runs every test */
+        static float played = 0.0f;
+        if(status_ == GAME_STATUS_PLAYING) {
+            played += dt;
+            if(played > 6.0f) { played = -1000.0f; printf("DC99: auto goal\n"); score_team_a(); }
+        }
+    }
+#endif
     if(!is_active()) {
         return;
     }
