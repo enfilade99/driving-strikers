@@ -31,6 +31,8 @@ Still to do: photo of the ORIGINAL retail disc with the cheat on (red bar length
    directly with the SH4 matrix instruction, skipping GLdc - the step that can reach 30.
 3. Same for cars/ball. Then: own servers on the Pi + netcode, VMU display, .dcp/Windows patcher,
    "DC99 presents" branding, remove debug probes and readout.
+Missing vs retail (found Dec 12, fix later): voice-over clips ("Driving Strikers" on the title screen,
+   team names on team select, etc.) don't play; retail connects to the network right away at boot, ours doesn't.
 Open bugs: occasional huge jump; "sq_unlock" warning (harmless so far).
 
 ## Reminder: Cypress's KOS networking fixes (Dec 11)
