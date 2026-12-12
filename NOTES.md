@@ -31,3 +31,8 @@ Test: castle stadium, normal play, one photo; compare fps to 15-16.
 3. Same for cars/ball. Then: own servers on the Pi + netcode, VMU display, .dcp/Windows patcher,
    "DC99 presents" branding, remove debug probes and readout.
 Open bugs: occasional huge jump; "sq_unlock" warning (harmless so far).
+
+## Reminder: Cypress's KOS networking fixes (Dec 11)
+Before the online/netcode work, ask Cypress for the link to his KOS networking changes
+(libppp deadlock fix, packet retransmits, 8 KB buffer, better handshake timeouts, TLS).
+Then switch our build to his KOS so modem play gets the fixes. Not pushed yet as of Dec 11.
