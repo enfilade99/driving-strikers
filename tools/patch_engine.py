@@ -190,8 +190,7 @@ a = """    // Don't bother doing *anything* if there is nothing to render
 assert a in s, "do_visit anchor missing"
 s = s.replace(a, a + """
     {
-        extern int dc99_hide_big_meshes;
-        if(dc99_hide_big_meshes && renderable->vertex_data && renderable->vertex_data->count() > 1500) {
+        if(::dc99_hide_big_meshes && renderable->vertex_data && renderable->vertex_data->count() > 1500) {
             return;
         }
     }
