@@ -23,7 +23,10 @@ Boots, menus, online lobby login, full matches with goals; floating cars and goa
 ## Last build (tested Dec 11)
 Logging fix (engine skips building log text when that level is off): 15-16 fps -> 19-20 fps on castle,
 worst frame ~56-62 ms. GLdc is now ~45-55% of CPU (generate ~30%, SceneListSubmit ~15%).
-Still to do: photo of the ORIGINAL retail disc with the cheat on (red bar length) to compare.
+Retail vs ours (red bar scaled by scoreboard width): retail ~0.94-1.21 (avg ~1.06), ours bar-only
+~0.93-1.04 (avg ~0.98) = about equal to retail now. The readout/profiler itself costs ~5-10%.
+Cheat once = red bar only (use for comparisons); twice = readout + profiler.
+Developer (Kazade, 2022 interview) targeted ~30 fps and found it hard - 30 steady would beat retail.
 
 ## Plan
 1. Engine cleanup (logging done; allocations, pointer copies, UI) - expect ~20 fps.
