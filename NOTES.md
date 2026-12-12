@@ -20,9 +20,10 @@ Boots, menus, online lobby login, full matches with goals; floating cars and goa
 - Engine overhead long tail: ~45% (logging text, allocations, pointer copies, UI).
 - Music is NOT the problem: in matches it's CD audio. The "music %" readout was misleading.
 
-## Last build (untested)
-PERF_1ST_READ.BIN: engine skips building log text when that log level is off (~700 calls/frame).
-Test: castle stadium, normal play, one photo; compare fps to 15-16.
+## Last build (tested Dec 11)
+Logging fix (engine skips building log text when that level is off): 15-16 fps -> 19-20 fps on castle,
+worst frame ~56-62 ms. GLdc is now ~45-55% of CPU (generate ~30%, SceneListSubmit ~15%).
+Still to do: photo of the ORIGINAL retail disc with the cheat on (red bar length) to compare.
 
 ## Plan
 1. Engine cleanup (logging done; allocations, pointer copies, UI) - expect ~20 fps.
