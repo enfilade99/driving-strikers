@@ -176,3 +176,26 @@ s = open(p).read()
 s = s.replace("namespace smlt {", "namespace smlt {\nint dc99_log_level = LOG_LEVEL_DEBUG;", 1)
 open(p, "w").write(s)
 print("patched logging (level check before formatting)")
+
+
+# DC99: debug switch - skip drawing big meshes (the stadium) to measure the
+# frame rate ceiling a faster stadium renderer could reach.
+p = root + "/simulant/renderers/gl1x/gl1x_render_queue_visitor.cpp"
+s = open(p).read()
+a = """    // Don't bother doing *anything* if there is nothing to render
+    if(!element_count && !vertex_range_count) {
+        return;
+    }
+"""
+assert a in s, "do_visit anchor missing"
+s = s.replace(a, a + """
+    {
+        extern int dc99_hide_big_meshes;
+        if(dc99_hide_big_meshes && renderable->vertex_data && renderable->vertex_data->count() > 1500) {
+            return;
+        }
+    }
+""", 1)
+s = s.replace("namespace smlt {", "int dc99_hide_big_meshes = 0;\nnamespace smlt {", 1)
+open(p, "w").write(s)
+print("patched", p, "(hide big meshes switch)")
