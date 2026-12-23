@@ -85,8 +85,7 @@ timing = """
 #include <chrono>
 float dc99_ms[6] = {0, 0, 0, 0, 0, 0};   /* fixed, update, late+gc, draw, swap, steps */
 static inline uint64_t dc99_now_us() {
-    return std::chrono::duration_cast<std::chrono::microseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
+    return smlt::TimeKeeper::now_in_us();   /* steady_clock only ticks about once a second here */
 }
 """
 s = s.replace("volatile unsigned long dc99_frame_counter = 0;", "volatile unsigned long dc99_frame_counter = 0;" + timing, 1)
@@ -178,120 +177,352 @@ open(p, "w").write(s)
 print("patched logging (level check before formatting)")
 
 
-# DC99: chunk culling for big static meshes (the stadiums).
-# Each vertex range of a big triangle mesh is split into chunks of 96 vertices
-# (32 triangles) with a bounding sphere, computed once. Every frame only the
-# chunks inside the camera's view are sent to GLdc, merged into runs so the
-# number of draw calls stays low. dc99_no_chunk_cull = 1 turns it off (third
-# cheat entry) to compare on the same boot.
-p = root + "/simulant/renderers/gl1x/gl1x_render_queue_visitor.cpp"
-s = open(p).read()
-s = s.replace('#include "gl1x_render_queue_visitor.h"', """#include "gl1x_render_queue_visitor.h"
-#include <unordered_map>
-#include <vector>
-#include <cmath>""", 1)
-helpers = """
-int dc99_no_chunk_cull = 0;
-namespace {
-struct DC99ChunkKey {
-    const void* vd; uint32_t start, count;
-    bool operator==(const DC99ChunkKey& o) const { return vd == o.vd && start == o.start && count == o.count; }
-};
-struct DC99ChunkKeyHash {
-    size_t operator()(const DC99ChunkKey& k) const { return (size_t) k.vd ^ (k.start * 2654435761u) ^ (k.count << 7); }
-};
-struct DC99Sphere { float x, y, z, r; };
-static const uint32_t DC99_CHUNK = 96;
-static std::unordered_map<DC99ChunkKey, std::vector<DC99Sphere>, DC99ChunkKeyHash> dc99_chunks;
-}
-"""
-s = s.replace("namespace smlt {", helpers + "namespace smlt {", 1)
-old = """        auto range = renderable->vertex_ranges;
-        auto total = 0;
-        for(std::size_t i = 0; i < renderable->vertex_range_count; ++i, ++range) {
-            GLCheck(
-                glDrawArrays,
-                arrangement, range->start, range->count
-            );
+# DC99 fast path for static triangle meshes (stadiums, cars, ball).
+# tools/engine/: dc99_bake.h (mesh -> chip-format strips), dc99_loop.h (SH4 loop),
+# dc99_fast.h (interface). Static meshes are baked once, then each frame sent to
+# the graphics chip in one pass instead of through GLdc's copy/convert/clip steps.
+import os, shutil
+here = os.path.dirname(os.path.abspath(__file__))
+gl = root + "/deps/libgl/GL"
+if not os.path.isdir(gl):
+    gl = root + "/simulant/deps/libgl/GL"
+vis_dir = root + "/simulant/renderers/gl1x"
+for f in ("dc99_fast.h", "dc99_loop.h"):
+    shutil.copy(here + "/engine/" + f, gl + "/" + f)
+for f in ("dc99_fast.h", "dc99_bake.h"):
+    shutil.copy(here + "/engine/" + f, vis_dir + "/" + f)
 
-            total += range->count;
+def sub(path, pairs):
+    t = open(path).read()
+    for a, b in pairs:
+        assert t.count(a) == 1, "%s: anchor found %d times: %s" % (path, t.count(a), a[:70])
+        t = t.replace(a, b)
+    open(path, "w").write(t)
+    print("patched", path, "(fast path)")
+
+# --- GLdc: queue a baked mesh as a marker inside the normal polygon list
+open(gl + "/draw.c", "a").write("""
+/* ---- DC99 fast path ---- */
+#include "dc99_fast.h"
+#define DC99_MARK 0xDC990001u
+#define DC99_ARENA (64 * 1024)
+typedef struct { Matrix4x4 mat; const void* verts; uint32_t nruns; uint32_t pad[6]; DC99Run runs[]; } DC99Record;
+static uint8_t __attribute__((aligned(32))) dc99_arena[DC99_ARENA];
+static uint32_t dc99_arena_used = 0;
+
+void dc99GLFrameReset(void) { dc99_arena_used = 0; }
+
+int dc99GLDrawBaked(const void* verts, const DC99Run* runs, uint32_t nruns) {
+    if(!nruns) return 1;
+    if(_glIsLightingEnabled()) return 0;
+    uint32_t bytes = (sizeof(DC99Record) + nruns * sizeof(DC99Run) + 31) & ~31u;
+    if(dc99_arena_used + bytes > DC99_ARENA) return 0;
+
+    PolyList* out = _glActivePolyList();
+    uint32_t size = aligned_vector_size(&out->vector);
+    GLboolean header = (size == 0) || _glGPUStateIsDirty();
+    aligned_vector_extend(&out->vector, 1 + (header ? 1 : 0));
+    Vertex* v = (Vertex*) aligned_vector_at(&out->vector, size);
+    if(header) {
+        apply_poly_header((PolyHeader*) v, GL_FALSE, out, 0);
+        _glGPUStateMarkClean();
+        ++v;
+    }
+
+    DC99Record* rec = (DC99Record*) (dc99_arena + dc99_arena_used);
+    dc99_arena_used += bytes;
+    _glMatrixLoadModelViewProjection();
+    DownloadMatrix4x4(&rec->mat);
+    rec->verts = verts;
+    rec->nruns = nruns;
+    for(uint32_t i = 0; i < nruns; ++i) rec->runs[i] = runs[i];
+
+    v->flags = DC99_MARK;
+    *((DC99Record**) &v->xyz[0]) = rec;
+    return 1;
+}
+""")
+
+# --- GLdc: skip copying normals and second texture coords nobody uses
+sub(gl + "/draw_fastpath.inc", [
+    ("        start = aligned_vector_at(target->extras, min);\n",
+     "        if(!_glIsLightingEnabled()) continue;   /* DC99: the rest is only used for lighting */\n\n"
+     "        start = aligned_vector_at(target->extras, min);\n"),
+])
+
+# --- GLdc: play the markers back when the lists are sent to the chip
+sh4 = gl + "/platforms/sh4.c"
+sub(sh4, [
+    ("""void SceneListSubmit(Vertex* vertices, int n) {
+    TRACE();
+
+    /* You need at least a header, and 3 vertices to render anything */
+    if(n < 4) {
+        return;
+    }
+
+    PVR_SET(SPAN_SORT_CFG, 0x0);
+
+    //Set PVR DMA registers
+    *PVR_LMMODE0 = 0;
+    *PVR_LMMODE1 = 0;
+""", """#include "../dc99_fast.h"
+#include "../dc99_loop.h"
+#define DC99_MARK 0xDC990001u
+typedef struct { Matrix4x4 mat; const void* verts; uint32_t nruns; uint32_t pad[6]; DC99Run runs[]; } DC99Record;
+static void dc99_replay(const Vertex* mark);
+
+static void dc99_submit_core(Vertex* vertices, int n) {
+"""),
+    ("    int visible_mask = 0;\n    sq_dest_addr = (uintptr_t)SQ_MASK_DEST(PVR_TA_INPUT);\n",
+     "    int visible_mask = 0;\n"),
+    ("""        if(is_header(v0)) {
+            _glPushHeaderOrVertex(v0, 1);
+""", """        if(is_header(v0)) {
+            if(v0->flags == DC99_MARK) dc99_replay(v0);
+            else _glPushHeaderOrVertex(v0, 1);
+"""),
+    ("""        assert(!is_header(v1));
+""", """        assert(!is_header(v1));
+
+        /* DC99: a separate, fully visible triangle (the common case) in one go */
+        if(!queued_vertex && v2 && v2->flags == GPU_CMD_VERTEX_EOL && v0->flags == GPU_CMD_VERTEX &&
+           v1->flags == GPU_CMD_VERTEX && v0->xyz[2] >= -v0->w && v1->xyz[2] >= -v1->w && v2->xyz[2] >= -v2->w) {
+            _glPerspectiveDivideVertex(v0, 3);
+            _glPushHeaderOrVertex(v0, 3);
+            i += 2; v0 += 2;
+            visible_mask = 0;
+            continue;
         }
-"""
-assert old in s, "range loop anchor missing"
-new = """        auto range = renderable->vertex_ranges;
-        auto total = 0;
-        const VertexData* vd = renderable->vertex_data;
-        const bool cull = !::dc99_no_chunk_cull && arrangement == GL_TRIANGLES && vd &&
-            vd->count() > 1500 && vd->vertex_specification().position_attribute == VERTEX_ATTRIBUTE_3F;
-        float planes[6][4];
-        if(cull) {
-            /* Frustum planes in model space from the model-view-projection matrix */
-            Mat4 mvp = projection * modelview;
-            const float* m = mvp.data();
-            for(int p = 0; p < 6; ++p) {
-                int row = p / 2; float sgn = (p & 1) ? -1.0f : 1.0f;
-                float a = m[3] + sgn * m[row], b = m[7] + sgn * m[4 + row];
-                float c = m[11] + sgn * m[8 + row], d = m[15] + sgn * m[12 + row];
-                float len = sqrtf(a * a + b * b + c * c);
-                if(len > 0.0f) { a /= len; b /= len; c /= len; d /= len; }
-                planes[p][0] = a; planes[p][1] = b; planes[p][2] = c; planes[p][3] = d;
-            }
+"""),
+    ("""    SUBMIT_QUEUED_VERTEX(GPU_CMD_VERTEX_EOL);
+
+    sq_wait();
+}
+""", """    SUBMIT_QUEUED_VERTEX(GPU_CMD_VERTEX_EOL);
+    if(n > 0 && vertices[n - 1].flags == DC99_MARK) dc99_replay(&vertices[n - 1]);
+}
+
+/* Strips that may cross the near plane: turn them into separate triangles and
+ * let the normal code clip them. */
+static void dc99_clip_run(const Vertex* s, uint32_t n) {
+    static Vertex __attribute__((aligned(32))) buf[96];
+    Vertex a, b, c;
+    uint32_t m = 0, k = 0;
+    a = b = *s;
+    for(; n; --n, ++s) {
+        c = *s;
+        TransformVertex(s->xyz[0], s->xyz[1], s->xyz[2], 1.0f, c.xyz, &c.w);
+        if(++k >= 3) {
+            int odd = (k - 3) & 1;
+            buf[m] = odd ? b : a;
+            buf[m + 1] = odd ? a : b;
+            buf[m + 2] = c;
+            buf[m].flags = buf[m + 1].flags = GPU_CMD_VERTEX;
+            buf[m + 2].flags = GPU_CMD_VERTEX_EOL;
+            m += 3;
+            if(m == 96) { dc99_submit_core(buf, m); m = 0; }
         }
-        for(std::size_t i = 0; i < renderable->vertex_range_count; ++i, ++range) {
-            if(!cull || range->count <= DC99_CHUNK) {
-                GLCheck(glDrawArrays, arrangement, range->start, range->count);
-                total += range->count;
-                continue;
-            }
-            DC99ChunkKey key{vd, (uint32_t) range->start, (uint32_t) range->count};
-            auto it = dc99_chunks.find(key);
-            if(it == dc99_chunks.end()) {
-                std::vector<DC99Sphere> spheres;
-                for(uint32_t c0 = 0; c0 < range->count; c0 += DC99_CHUNK) {
-                    uint32_t n = std::min(DC99_CHUNK, (uint32_t) range->count - c0);
-                    float mn[3] = {1e30f, 1e30f, 1e30f}, mx[3] = {-1e30f, -1e30f, -1e30f};
-                    for(uint32_t v = 0; v < n; ++v) {
-                        const Vec3* pos = vd->position_at<Vec3>(range->start + c0 + v);
-                        float q[3] = {pos->x, pos->y, pos->z};
-                        for(int k = 0; k < 3; ++k) { mn[k] = std::min(mn[k], q[k]); mx[k] = std::max(mx[k], q[k]); }
-                    }
-                    DC99Sphere sp;
-                    sp.x = 0.5f * (mn[0] + mx[0]); sp.y = 0.5f * (mn[1] + mx[1]); sp.z = 0.5f * (mn[2] + mx[2]);
-                    float r2 = 0.0f;
-                    for(uint32_t v = 0; v < n; ++v) {
-                        const Vec3* pos = vd->position_at<Vec3>(range->start + c0 + v);
-                        float dx = pos->x - sp.x, dy = pos->y - sp.y, dz = pos->z - sp.z;
-                        r2 = std::max(r2, dx * dx + dy * dy + dz * dz);
-                    }
-                    sp.r = sqrtf(r2);
-                    spheres.push_back(sp);
-                }
-                it = dc99_chunks.emplace(key, std::move(spheres)).first;
-            }
-            const auto& spheres = it->second;
-            uint32_t run_start = 0, run_len = 0;
-            for(uint32_t c = 0; c < spheres.size(); ++c) {
-                const DC99Sphere& sp = spheres[c];
-                bool visible = true;
-                for(int p = 0; p < 6; ++p) {
-                    if(planes[p][0] * sp.x + planes[p][1] * sp.y + planes[p][2] * sp.z + planes[p][3] < -sp.r) { visible = false; break; }
-                }
-                uint32_t c0 = c * DC99_CHUNK;
-                uint32_t n = std::min(DC99_CHUNK, (uint32_t) range->count - c0);
-                if(visible) {
-                    if(!run_len) run_start = c0;
-                    run_len += n;
-                } else if(run_len) {
-                    GLCheck(glDrawArrays, arrangement, range->start + run_start, run_len);
-                    total += run_len; run_len = 0;
-                }
-            }
-            if(run_len) {
-                GLCheck(glDrawArrays, arrangement, range->start + run_start, run_len);
-                total += run_len;
-            }
+        a = b; b = c;
+        if(s->flags == GPU_CMD_VERTEX_EOL) k = 0;
+    }
+    if(m) dc99_submit_core(buf, m);
+}
+
+static void dc99_replay(const Vertex* mark) {
+    const DC99Record* rec = *((DC99Record* const*) &mark->xyz[0]);
+    const Vertex* verts = (const Vertex*) rec->verts;
+    UploadMatrix4x4(&rec->mat);
+    for(uint32_t i = 0; i < rec->nruns; ++i) {
+        const DC99Run* r = &rec->runs[i];
+        if(r->clip) dc99_clip_run(verts + r->start, r->count);
+        else dc99_send(verts + r->start, r->count, sq_dest_addr);
+    }
+}
+
+void SceneListSubmit(Vertex* vertices, int n) {
+    if(n < 2) return;
+    PVR_SET(SPAN_SORT_CFG, 0x0);
+
+    //Set PVR DMA registers
+    *PVR_LMMODE0 = 0;
+    *PVR_LMMODE1 = 0;
+
+    sq_dest_addr = (uintptr_t)SQ_MASK_DEST(PVR_TA_INPUT);
+    dc99_submit_core(vertices, n);
+    sq_wait();
+}
+"""),
+])
+t = open(gl + "/flush.c").read()
+assert t.count("->size > 2)") == 3 and t.count("    _glApplyScissor(true);\n}") == 1
+t = t.replace("->size > 2)", "->size > 1)")
+t = t.replace("    _glApplyScissor(true);\n}", "    { extern void dc99GLFrameReset(void); dc99GLFrameReset(); }\n    _glApplyScissor(true);\n}")
+open(gl + "/flush.c", "w").write(t)
+
+# --- engine: remember the baked version alongside the vertex data
+sub(root + "/simulant/vertex_data.h", [
+    ("    bool clone_into(VertexData& other);\n\nprivate:\n",
+     "    bool clone_into(VertexData& other);\n\n"
+     "    mutable std::shared_ptr<void> dc99_baked;   /* DC99 fast path cache */\n\nprivate:\n"),
+    ("#include <vector>\n", "#include <vector>\n#include <memory>\n"),
+])
+
+# --- engine: draw static meshes through the fast path
+sub(vis_dir + "/gl1x_render_queue_visitor.cpp", [
+    ('#include "../../application.h"\n', """#include "../../application.h"
+#ifdef __DREAMCAST__
+#include "../../meshes/submesh.h"
+#include "../../time_keeper.h"
+#include "dc99_bake.h"
+#include "dc99_fast.h"
+
+int dc99_no_fast = 0;                       /* 1 = draw everything the old way */
+unsigned dc99_fast_tris = 0, dc99_slow_tris = 0, dc99_bake_ms = 0;
+
+namespace {
+struct DC99Entry {
+    const void* key = nullptr;              /* the submesh's range list or index data */
+    uint32_t elements = 0, first = 0, hash = 0, stable = 0, needed = 3;
+    uint64_t updated = 0;
+    bool keep_order = false, failed = false;
+    std::unique_ptr<dc99::Baked> baked;
+};
+typedef std::vector<DC99Entry> DC99Cache;
+
+/* cheap fingerprint, in case vertices are edited without telling anyone */
+uint32_t dc99_hash(const smlt::VertexData* vd) {
+    const uint32_t n = vd->count(), st = vd->stride();
+    uint32_t h = n;
+    for(uint32_t i = 0; i < 3; ++i) {
+        const uint32_t* w = (const uint32_t*) (vd->data() + st * ((n - 1) * i / 2));
+        for(uint32_t k = 0; k < st / 4; ++k) h = (h ^ w[k]) * 16777619u;
+    }
+    return h;
+}
+}
+#endif
+"""),
+    ("    renderer_->prepare_to_render(renderable);\n", """    renderer_->prepare_to_render(renderable);
+
+#ifdef __DREAMCAST__
+    if(dc99_try_fast(renderable, pass_, projection, modelview)) {
+        return;
+    }
+#endif
+"""),
+    ("void GL1RenderQueueVisitor::do_visit(const Renderable* renderable, const MaterialPass* material_pass, batcher::Iteration iteration) {\n", """#ifdef __DREAMCAST__
+static bool dc99_try_fast(const Renderable* r, const MaterialPass* pass, const Mat4& projection, const Mat4& modelview) {
+    const VertexData* vd = r->vertex_data;
+    if(::dc99_no_fast || !vd || !pass || r->arrangement != MESH_ARRANGEMENT_TRIANGLES) return false;
+
+    const auto& spec = vd->vertex_specification();
+    const bool white = !spec.has_diffuse();
+    if(spec.position_attribute != VERTEX_ATTRIBUTE_3F || spec.texcoord0_attribute != VERTEX_ATTRIBUTE_2F ||
+       (!white && spec.diffuse_attribute != VERTEX_ATTRIBUTE_4UB_BGRA)) return false;
+    if(pass->is_lighting_enabled() || pass->shade_model() != SHADE_MODEL_SMOOTH) return false;
+    if(projection.data()[11] == 0.0f) return false;     /* flat (UI) projection */
+
+    uint32_t elements = r->index_element_count, first = 0;
+    const void* key = r->index_data;
+    if(!elements) {
+        key = r->vertex_ranges;
+        first = r->vertex_ranges[0].start;
+        for(std::size_t i = 0; i < r->vertex_range_count; ++i) elements += r->vertex_ranges[i].count;
+    }
+    if(elements < 30) return false;
+
+    /* Find (or start) this submesh's entry */
+    if(!vd->dc99_baked) vd->dc99_baked = std::make_shared<DC99Cache>();
+    DC99Cache& cache = *std::static_pointer_cast<DC99Cache>(vd->dc99_baked);
+    const bool keep_order = pass->blend_func() == BLEND_ALPHA;
+    DC99Entry* e = nullptr;
+    for(auto& c : cache) {
+        if(c.key == key && c.first == first && c.keep_order == keep_order) { e = &c; break; }
+    }
+    if(!e) {
+        cache.emplace_back();
+        e = &cache.back();
+        e->key = key; e->first = first; e->keep_order = keep_order;
+    }
+
+    /* Only bake meshes that hold still */
+    const uint32_t hash = dc99_hash(vd);
+    if(e->hash != hash || e->updated != vd->last_updated() || e->elements != elements) {
+        if(e->baked) { e->baked.reset(); e->needed = 120; }
+        e->hash = hash; e->updated = vd->last_updated(); e->elements = elements;
+        e->stable = 0; e->failed = false;
+        return false;
+    }
+    if(e->failed) return false;
+    if(!e->baked) {
+        if(++e->stable < e->needed) return false;
+        const uint64_t t0 = TimeKeeper::now_in_us();
+        std::vector<dc99::SrcVert> tv;
+        tv.reserve(elements);
+        const uint8_t* data = vd->data();
+        const uint32_t st = vd->stride(), po = spec.position_offset(false), to = spec.texcoord0_offset(false),
+            co = white ? 0 : spec.diffuse_offset(false);
+        auto add = [&](uint32_t i) {
+            dc99::SrcVert s;
+            const uint8_t* q = data + i * st;
+            memcpy(&s.x, q + po, 12); memcpy(&s.u, q + to, 8);
+            if(white) s.argb = 0xffffffffu; else memcpy(&s.argb, q + co, 4);
+            tv.push_back(s);
+        };
+        if(r->index_element_count) {
+            uint32_t k = 0;
+            for(uint32_t i : *r->index_data) { if(k++ == elements) break; add(i); }
+        } else {
+            for(std::size_t i = 0; i < r->vertex_range_count; ++i)
+                for(uint32_t k = 0; k < r->vertex_ranges[i].count; ++k) add(r->vertex_ranges[i].start + k);
         }
-"""
-s = s.replace(old, new, 1)
-open(p, "w").write(s)
-print("patched", p, "(chunk culling)")
+        std::unique_ptr<dc99::Baked> b(new dc99::Baked());
+        if(!dc99::bake(tv, keep_order, *b)) { e->failed = true; return false; }
+        e->baked = std::move(b);
+        ::dc99_bake_ms += (unsigned) ((TimeKeeper::now_in_us() - t0) / 1000);
+    }
+
+    /* Skip chunks outside the view; flag the ones that touch the near plane */
+    float pl[6][4];
+    {
+        Mat4 mvp = projection * modelview;
+        const float* m = mvp.data();
+        for(int p = 0; p < 6; ++p) {
+            const int row = p / 2; const float s = (p & 1) ? -1.0f : 1.0f;
+            float a = m[3] + s * m[row], b = m[7] + s * m[4 + row], c = m[11] + s * m[8 + row], d = m[15] + s * m[12 + row];
+            const float len = sqrtf(a * a + b * b + c * c);
+            if(len > 0.0f) { const float i = 1.0f / len; a *= i; b *= i; c *= i; d *= i; }
+            pl[p][0] = a; pl[p][1] = b; pl[p][2] = c; pl[p][3] = d;
+        }
+    }
+    static std::vector<DC99Run> runs;
+    runs.clear();
+    uint32_t tris = 0;
+    for(const auto& c : e->baked->chunks) {
+        bool out = false;
+        float near_d = 0.0f;
+        for(int p = 0; p < 6; ++p) {
+            const float d = pl[p][0] * c.x + pl[p][1] * c.y + pl[p][2] * c.z + pl[p][3];
+            if(d < -c.r) { out = true; break; }
+            if(p == 4) near_d = d;
+        }
+        if(out) continue;
+        const uint32_t clip = near_d < c.r;
+        tris += c.tris;
+        if(!runs.empty() && runs.back().clip == clip && runs.back().start + runs.back().count == c.start) {
+            runs.back().count += c.count;
+        } else {
+            runs.push_back(DC99Run{c.start, c.count, clip});
+        }
+    }
+    if(!runs.empty() && !dc99GLDrawBaked(e->baked->verts, &runs[0], runs.size())) return false;
+    ::dc99_fast_tris += tris;
+    get_app()->stats->increment_polygons_rendered(r->arrangement, tris * 3);
+    return true;
+}
+#endif
+
+void GL1RenderQueueVisitor::do_visit(const Renderable* renderable, const MaterialPass* material_pass, batcher::Iteration iteration) {
+"""),
+])

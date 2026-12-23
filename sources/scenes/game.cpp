@@ -70,8 +70,8 @@ static CollisionFilter CONTACT_FILTER;
 void enable_stat_bar() {
     STAT_BAR_ENABLED = true;
     if(DC99_STAT_LEVEL < 3) ++DC99_STAT_LEVEL;
-    extern int dc99_no_chunk_cull;
-    dc99_no_chunk_cull = (DC99_STAT_LEVEL >= 3);   /* DC99: third cheat entry turns stadium chunk culling off (compare) */
+    extern int dc99_no_fast;
+    dc99_no_fast = (DC99_STAT_LEVEL >= 3);   /* DC99: third cheat entry = old drawing, to compare */
 }
 
 static smlt::RandomGenerator& rgen() {
@@ -1814,15 +1814,18 @@ void GameScene::update(float dt) {
         if(dt > fps_worst_) fps_worst_ = dt;
         if(fps_window_ >= 1.0f) {
             extern float dc99_ms[6];
+            extern unsigned dc99_fast_tris, dc99_bake_ms;
             extern float dc99_audio_pct;
-            char buf[160];
+            char buf[200];
             snprintf(buf, sizeof(buf), "%d fps worst %d | phys %d logic %d late %d draw %d gpu %d | music %d%%",
                      (int) (fps_frames_ / fps_window_ + 0.5f), (int) (fps_worst_ * 1000.0f),
                      (int) dc99_ms[0], (int) dc99_ms[1], (int) dc99_ms[2], (int) dc99_ms[3], (int) dc99_ms[4], (int) dc99_audio_pct);
             {
                 size_t l = strlen(buf);
-                snprintf(buf + l, sizeof(buf) - l, " | tris %u calls %u",
-                         (unsigned) smlt::get_app()->stats->polygons_rendered(), (unsigned) smlt::get_app()->stats->subactors_rendered());
+                snprintf(buf + l, sizeof(buf) - l, " | tris %u calls %u fast %u bake %u",
+                         (unsigned) smlt::get_app()->stats->polygons_rendered(), (unsigned) smlt::get_app()->stats->subactors_rendered(),
+                         (unsigned) (dc99_fast_tris / (fps_frames_ ? fps_frames_ : 1)), dc99_bake_ms);
+                dc99_fast_tris = 0;
             }
             fps_label_->set_text(buf);
             fps_window_ = 0.0f; fps_worst_ = 0.0f; fps_frames_ = 0;

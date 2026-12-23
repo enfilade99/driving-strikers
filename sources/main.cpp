@@ -34,6 +34,7 @@ struct Thr { char label[16]; uint32_t n; };
 static Thr thr[12]; static int nthr = 0;
 static volatile uint32_t total = 0, idle = 0;
 static volatile bool reset_req = false;
+static uint32_t ring[4096]; static uint32_t nring = 0;   /* recent exact addresses */
 static kthread_t* self = nullptr;
 static kthread_t* ready[8]; static int nready = 0; static bool other_ready = false;
 
@@ -63,7 +64,7 @@ static void* run(void*) {
         if(reset_req) {
             memset(counts, 0, sizeof(uint32_t) * (bucketed ? NBUCKETS : nfuncs));
             for(int i = 0; i < nthr; ++i) thr[i].n = 0;
-            total = idle = 0; reset_req = false;
+            total = idle = 0; nring = 0; reset_req = false;
         }
         nready = 0; other_ready = false;
         thd_each(&collect, nullptr);
@@ -74,6 +75,7 @@ static void* run(void*) {
             if(strcmp(t->label, "[idle]") == 0) continue;
             int i = index_of(t->context.pc);
             if(i >= 0) ++counts[i];
+            ring[nring++ & 4095] = t->context.pc;
             int k = 0;
             while(k < nthr && strncmp(thr[k].label, t->label, 15) != 0) ++k;
             if(k == nthr && nthr < 12) { strncpy(thr[k].label, t->label, 15); thr[k].label[15] = 0; thr[k].n = 0; ++nthr; }
@@ -125,7 +127,20 @@ int dc99_prof_report(char (*out)[64], int max) {
         if(!best) break;
         shown[ns++] = bi;
         uint32_t addr = bucketed ? BASE + (bi << 8) : funcs[bi];
-        snprintf(out[lines++], 64, "%08lx %d%%", (unsigned long) addr, (int) (100 * best / tot));
+        /* the single busiest instruction inside this function */
+        uint32_t hot = 0, hot_n = 0, in_fn = 0, have = nring < 4096 ? nring : 4096;
+        uint32_t end = bucketed ? addr + 256 : (bi + 1 < nfuncs ? funcs[bi + 1] : 0xffffffffu);
+        for(uint32_t r = 0; r < have; ++r) {
+            uint32_t pc = ring[r];
+            if(pc < addr || pc >= end) continue;
+            ++in_fn;
+            if((in_fn & 7) != 1) continue;            /* every 8th sample is enough to find it */
+            uint32_t c = 0;
+            for(uint32_t q = 0; q < have; q += 2) c += (ring[q] == pc);
+            if(c > hot_n) { hot_n = c; hot = pc; }
+        }
+        snprintf(out[lines++], 64, "%08lx %d%%  +%lx %d%%", (unsigned long) addr, (int) (100 * best / tot),
+                 (unsigned long) (hot - addr), in_fn ? (int) (200 * hot_n / in_fn) : 0);
     }
     reset_req = true;
     return lines;
