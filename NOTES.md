@@ -42,3 +42,14 @@ Open bugs: occasional huge jump; "sq_unlock" warning (harmless so far).
 Before the online/netcode work, ask Cypress for the link to his KOS networking changes
 (libppp deadlock fix, packet retransmits, 8 KB buffer, better handshake timeouts, TLS).
 Then switch our build to his KOS so modem play gets the fixes. Not pushed yet as of Dec 11.
+
+## Dec 23: fast path (static meshes sent straight to the graphics chip)
+Test results before it (castle): stadium hidden = 26-32 fps; chunk culling alone = no gain (camera sees nearly all of it).
+Now: stadiums, cars and ball are baked once into chip-format triangle strips (tools/engine/dc99_bake.h) and sent with a
+hand-written SH4 loop (dc99_loop.h), skipping GLdc's copy/convert/clip. Scrolling lava/water/clouds = an offset, models
+are no longer rewritten each frame. Castle 11,682 -> 6,872 vertices. Checked in Flycast: pixel-identical to old drawing.
+Readout: cheat once = red bar, twice = numbers, three times = numbers + profiler list.
+With the numbers on: pause, press Y, resume = flip NEW/OLD drawing in the same match (OLD doesn't animate lava/water).
+CORRECTION: the old phys/logic/late/draw/gpu columns were wrong (clock ticked once a second). Fixed in this build.
+Open question: ~5 ms per frame showing under _glApplyScissor; profiler now shows the exact instruction (+offset).
+GDEMU folder is now D:\38.
