@@ -303,30 +303,39 @@ static void dc99_submit_core(Vertex* vertices, int n) {
     if(n > 0 && vertices[n - 1].flags == DC99_MARK) dc99_replay(&vertices[n - 1]);
 }
 
-/* Strips that may cross the near plane: turn them into separate triangles and
- * let the normal code clip them. */
+/* Strips that may cross the near plane. Most turn out not to: those are sent as
+ * they are. The rest become separate triangles for the normal clipping code. */
 static void dc99_clip_run(const Vertex* s, uint32_t n) {
-    static Vertex __attribute__((aligned(32))) buf[96];
-    Vertex a, b, c;
-    uint32_t m = 0, k = 0;
-    a = b = *s;
-    for(; n; --n, ++s) {
-        c = *s;
-        TransformVertex(s->xyz[0], s->xyz[1], s->xyz[2], 1.0f, c.xyz, &c.w);
-        if(++k >= 3) {
-            int odd = (k - 3) & 1;
-            buf[m] = odd ? b : a;
-            buf[m + 1] = odd ? a : b;
-            buf[m + 2] = c;
-            buf[m].flags = buf[m + 1].flags = GPU_CMD_VERTEX;
-            buf[m + 2].flags = GPU_CMD_VERTEX_EOL;
-            m += 3;
-            if(m == 96) { dc99_submit_core(buf, m); m = 0; }
+    static Vertex __attribute__((aligned(32))) strip[48];      /* baked strips are 42 at most */
+    static Vertex __attribute__((aligned(32))) tri[3];
+    while(n) {
+        uint32_t k = 0, behind = 0, last;
+        do {
+            Vertex* o = &strip[k];
+            PREFETCH(s + 2);
+            last = (s->flags == GPU_CMD_VERTEX_EOL);
+            o->flags = s->flags;
+            o->uv[0] = s->uv[0]; o->uv[1] = s->uv[1];
+            *((uint32_t*) o->bgra) = *((const uint32_t*) s->bgra);
+            TransformVertex(s->xyz[0], s->xyz[1], s->xyz[2], 1.0f, o->xyz, &o->w);
+            behind += (o->xyz[2] < -o->w);
+            ++k; ++s; --n;
+        } while(n && !last && k < 48);
+
+        if(!behind) {
+            _glPerspectiveDivideVertex(strip, k);
+            _glPushHeaderOrVertex(strip, k);
+        } else if(behind < k) {
+            for(uint32_t i = 0; i + 2 < k; ++i) {
+                tri[0] = strip[i + (i & 1)];
+                tri[1] = strip[i + 1 - (i & 1)];
+                tri[2] = strip[i + 2];
+                tri[0].flags = tri[1].flags = GPU_CMD_VERTEX;
+                tri[2].flags = GPU_CMD_VERTEX_EOL;
+                dc99_submit_core(tri, 3);
+            }
         }
-        a = b; b = c;
-        if(s->flags == GPU_CMD_VERTEX_EOL) k = 0;
     }
-    if(m) dc99_submit_core(buf, m);
 }
 
 static void dc99_replay(const Vertex* mark) {
