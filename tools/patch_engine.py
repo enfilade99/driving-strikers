@@ -784,3 +784,182 @@ sub(R + "application.cpp", [
      "            }\n"
      "            const float k = 0.05f; /* smoothed, in ms */\n"),
 ])
+
+
+# ---- DC99: audio library (ALdc) ----
+al = root + "/deps/libAL/src"
+# The mixer thread slept 10 ms per playing sound *while holding the lock* every
+# other audio call needs, so starting a sound stalled the game several times over.
+# It also locked and unlocked all 256 sound slots every pass, used or not.
+sub(al + "/context.c", [
+    ("""                    SCOPED_LOCK(&ctx->mutex);
+                    Source* s = &ctx->sources[j];
+                    if(!s->is_dead) {
+                        _alUpdateSource(s);
+                        ThreadPass();
+                    }
+""", """                    Source* s = &ctx->sources[j];
+                    if(s->is_dead) continue;    /* DC99: checked again below, under the lock */
+                    SCOPED_LOCK(&ctx->mutex);
+                    if(!s->is_dead) {
+                        _alUpdateSource(s);
+                    }
+"""),
+])
+# Short sounds were copied to the sound chip again on every play (a goal explosion
+# is 122 KB over a slow bus). Keep them there and share between buffers.
+sub(al + "/private.h", [
+    ("typedef struct Buffer {\n", "typedef struct Buffer {\n    int dc99_shared;   /* DC99: 1 + index of the shared sound this buffer borrows, or 0 */\n"),
+])
+sub(al + "/buffer.c", [
+    ("void _alInitBuffer(Buffer* buffer) {\n", """/* ---- DC99: shared sounds ---- */
+#define DC99_SHARED 64
+#define DC99_SHARED_MAX (1024 * 1024)
+typedef struct { unsigned key, offset, bytes, used; int refs, data; } DC99Shared;
+static DC99Shared dc99_shared[DC99_SHARED];
+static unsigned dc99_shared_bytes = 0, dc99_shared_clock = 0;
+static pthread_mutex_t dc99_shared_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* Drop the unused sound that was played longest ago. Lock held. */
+static int dc99_evict(void) {
+    int best = -1;
+    for(int i = 0; i < DC99_SHARED; ++i) {
+        DC99Shared* e = &dc99_shared[i];
+        if(e->data && !e->refs && (best < 0 || e->used < dc99_shared[best].used)) best = i;
+    }
+    if(best < 0) return 0;
+    free_spu_ram(dc99_shared[best].data);
+    dc99_shared_bytes -= dc99_shared[best].bytes;
+    dc99_shared[best].data = 0;
+    return 1;
+}
+
+static int dc99_alloc(int size) {
+    int p = alloc_spu_ram(size);
+    if(!p) {
+        pthread_mutex_lock(&dc99_shared_lock);
+        while(!p && dc99_evict()) p = alloc_spu_ram(size);
+        pthread_mutex_unlock(&dc99_shared_lock);
+    }
+    return p;
+}
+
+static void dc99_release(Buffer* b) {
+    if(!b->dc99_shared) return;
+    pthread_mutex_lock(&dc99_shared_lock);
+    dc99_shared[b->dc99_shared - 1].refs--;
+    pthread_mutex_unlock(&dc99_shared_lock);
+    b->dc99_shared = 0;
+    b->data = 0; b->data_size = 0; b->alloc_size = 0;
+}
+
+static int dc99_find(unsigned key, unsigned offset) {
+    for(int i = 0; i < DC99_SHARED; ++i)
+        if(dc99_shared[i].data && dc99_shared[i].key == key && dc99_shared[i].offset == offset) return i;
+    return -1;
+}
+
+/* Put a piece of a sound on the chip ahead of time. */
+int dc99ALPreload(unsigned key, unsigned offset, const void* data, unsigned size) {
+    unsigned bytes = (size + 3) & ~3u;
+    int ok = 0, slot = -1;
+    if(!_alContext()) return 0;
+    pthread_mutex_lock(&dc99_shared_lock);
+    if(dc99_find(key, offset) >= 0) { pthread_mutex_unlock(&dc99_shared_lock); return 1; }
+    while(dc99_shared_bytes + bytes > DC99_SHARED_MAX && dc99_evict()) {}
+    for(int i = 0; i < DC99_SHARED && slot < 0; ++i) if(!dc99_shared[i].data) slot = i;
+    if(slot < 0 && dc99_evict())
+        for(int i = 0; i < DC99_SHARED && slot < 0; ++i) if(!dc99_shared[i].data) slot = i;
+    if(slot >= 0 && dc99_shared_bytes + bytes <= DC99_SHARED_MAX) {
+        int p = alloc_spu_ram(bytes);
+        while(!p && dc99_evict()) p = alloc_spu_ram(bytes);
+        if(p) {
+            copy_to_spu(p, (void*) data, size);
+            DC99Shared e = {key, offset, bytes, ++dc99_shared_clock, 0, p};
+            dc99_shared[slot] = e;
+            dc99_shared_bytes += bytes;
+            ok = 1;
+        }
+    }
+    pthread_mutex_unlock(&dc99_shared_lock);
+    return ok;
+}
+
+/* Point a buffer at a sound that is already on the chip. 0 = not there. */
+int dc99ALShare(ALuint buffer, unsigned key, unsigned offset, int bits, unsigned size, unsigned freq) {
+    Buffer* b = _alBuffer(buffer);
+    if(!b) return 0;
+    pthread_mutex_lock(&dc99_shared_lock);
+    int i = dc99_find(key, offset);
+    if(i >= 0) { dc99_shared[i].refs++; dc99_shared[i].used = ++dc99_shared_clock; }
+    pthread_mutex_unlock(&dc99_shared_lock);
+    if(i < 0) return 0;
+    dc99_release(b);
+    if(b->data) free_spu_ram(b->data);
+    b->dc99_shared = i + 1;
+    b->data = dc99_shared[i].data;
+    b->data_size = size;
+    b->alloc_size = dc99_shared[i].bytes;
+    b->format = (bits == 16) ? AL_FORMAT_MONO16 : AL_FORMAT_MONO8;
+    b->freq = freq;
+    b->sample_count = (bits == 16) ? size / 2 : size;
+    return 1;
+}
+
+void _alInitBuffer(Buffer* buffer) {
+    buffer->dc99_shared = 0;
+"""),
+    ("        s->is_dead = true;\n", "        dc99_release(s);\n        s->is_dead = true;\n"),
+    ("    /* If we have data, and the size is different than what we want\n",
+     "    dc99_release(obj);   /* DC99 */\n\n    /* If we have data, and the size is different than what we want\n"),
+    ("        obj->data = alloc_spu_ram(obj->alloc_size);\n", "        obj->data = dc99_alloc(obj->alloc_size);\n"),
+])
+sub(R + "loaders/wav_loader.cpp", [
+    ("    std::weak_ptr<Sound> wptr = sound->shared_from_this();\n",
+     """    std::weak_ptr<Sound> wptr = sound->shared_from_this();
+    uint32_t dc99_key = 0;
+#ifdef __DREAMCAST__
+    /* DC99: short mono effects go to the sound chip once, now, not on every play */
+    const bool dc99_16bit = sound->format() == AUDIO_DATA_FORMAT_MONO16;
+    if((dc99_16bit || sound->format() == AUDIO_DATA_FORMAT_MONO8) && sound->stream_length() <= 200 * 1024) {
+        static uint32_t counter = 0;
+        dc99_key = ++counter;
+        std::vector<uint8_t> piece;
+        auto view = StreamView(sound->input_stream());
+        for(uint32_t o = 0; o < sound->stream_length(); o += piece.size()) {
+            piece.resize(std::min<std::size_t>(sound->buffer_size(), sound->stream_length() - o));
+            view.seekg(o, std::ios_base::beg);
+            view.read((char*) &piece[0], piece.size());
+            if(!dc99ALPreload(dc99_key, o, &piece[0], piece.size())) break;
+        }
+    }
+#endif
+"""),
+    ("    sound->set_playing_sound_init_function([wptr](PlayingSound& source) {\n",
+     "    sound->set_playing_sound_init_function([wptr, dc99_key](PlayingSound& source) {\n"),
+    ("        source.set_stream_func([state, stream](AudioBufferID id) -> int32_t {\n",
+     "        source.set_stream_func([state, stream, dc99_key](AudioBufferID id) -> int32_t {\n"),
+    ("                std::vector<uint8_t> buffer;\n                stream->seekg",
+     """#ifdef __DREAMCAST__
+                if(dc99_key && remaining_in_bytes) {
+                    const uint32_t size = std::min(buffer_size, remaining_in_bytes);
+                    if(dc99ALShare(id, dc99_key, state->offset, sound->format() == AUDIO_DATA_FORMAT_MONO16 ? 16 : 8,
+                                   size, sound->sample_rate())) {
+                        state->offset += size;
+                        return size;
+                    }
+                }
+#endif
+                std::vector<uint8_t> buffer;
+                stream->seekg"""),
+])
+t = open(R + "loaders/wav_loader.cpp").read()
+i = t.index("namespace smlt")
+t = t[:i] + """#ifdef __DREAMCAST__
+extern "C" int dc99ALPreload(unsigned key, unsigned offset, const void* data, unsigned size);
+extern "C" int dc99ALShare(unsigned buffer, unsigned key, unsigned offset, int bits, unsigned size, unsigned freq);
+#endif
+
+""" + t[i:]
+open(R + "loaders/wav_loader.cpp", "w").write(t)
+print("patched wav_loader.cpp")
