@@ -53,3 +53,11 @@ With the numbers on: pause, press Y, resume = flip NEW/OLD drawing in the same m
 CORRECTION: the old phys/logic/late/draw/gpu columns were wrong (clock ticked once a second). Fixed in this build.
 Open question: ~5 ms per frame showing under _glApplyScissor; profiler now shows the exact instruction (+offset).
 GDEMU folder is now D:\38.
+
+### Hardware result, Dec 23 (castle, profiler on, same match)
+NEW drawing 33 / 33 / 36 fps, OLD drawing 21 fps. Worst frame 43-51 ms (OLD 54). Time per frame (NEW):
+phys 4-6 ms, logic 1.6, late 2.8, draw 14.1, send 5.2 (OLD: draw 25.9, send 10.5).
+The "5 ms in _glApplyScissor" is a profiler artefact: the function runs once per frame and can't cost that; other
+threads get their turn there. Ignore it.
+Next: numbers without the profiler (cheat twice) on every stadium. Then trim "draw": ~85 draw calls cost 14 ms, mostly
+engine bookkeeping (material state re-sent for every change, light sorting per object, UI/readout text).
