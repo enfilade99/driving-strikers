@@ -306,6 +306,7 @@ private:
 
     smlt::ui::ProgressBar* fps_monitor_ = nullptr;
     smlt::ui::Label* fps_label_ = nullptr;
+    smlt::ui::Label* fps_label2_ = nullptr;
     enum { DC99_PROF_LINES = 11 };
     smlt::ui::Label* prof_label_[DC99_PROF_LINES] = {};
     int prof_ticks_ = 0;   /* DC99: numeric fps + worst frame */

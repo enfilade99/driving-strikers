@@ -64,14 +64,12 @@ S_DEBUG("\nFREE: {0} vs {1} ({2}:{3})\n\n", _app->available_ram_in_bytes(), _app
 #endif
 
 static bool STAT_BAR_ENABLED = false;
-static int DC99_STAT_LEVEL = 0;   /* DC99: cheat once = retail red bar only, twice = + readout and profiler */
+static int DC99_STAT_LEVEL = 0;   /* DC99: cheat once = retail red bar only, twice = + readout, three times = + profiler */
 static CollisionFilter CONTACT_FILTER;
 
 void enable_stat_bar() {
     STAT_BAR_ENABLED = true;
     if(DC99_STAT_LEVEL < 3) ++DC99_STAT_LEVEL;
-    extern int dc99_no_fast;
-    dc99_no_fast = (DC99_STAT_LEVEL >= 3);   /* DC99: third cheat entry = old drawing, to compare */
 }
 
 static smlt::RandomGenerator& rgen() {
@@ -1348,16 +1346,21 @@ void GameScene::load() {
         if(DC99_STAT_LEVEL >= 2) {   /* DC99: readout + profiler only on the second cheat entry */
             fps_label_ = overlay_->ui->new_widget_as_label("-- fps");
             fps_label_->set_anchor_point(0.0f, 1.0f);
-            fps_label_->move_to(8.0f, window->height() - 12.0f);
+            fps_label_->move_to(8.0f, window->height() - 54.0f);
             fps_label_->set_padding(4, 4, 2, 2);
             fps_label_->set_background_colour(smlt::Colour(0.0f, 0.0f, 0.0f, 0.75f));
 #ifdef __DREAMCAST__
             extern void dc99_prof_start();
-            dc99_prof_start();
-            for(int i = 0; i < DC99_PROF_LINES; ++i) {
+            if(DC99_STAT_LEVEL >= 3) dc99_prof_start();
+            fps_label2_ = overlay_->ui->new_widget_as_label("");
+            fps_label2_->set_anchor_point(0.0f, 1.0f);
+            fps_label2_->move_to(8.0f, window->height() - 76.0f);
+            fps_label2_->set_padding(4, 4, 1, 1);
+            fps_label2_->set_background_colour(smlt::Colour(0.0f, 0.0f, 0.0f, 0.75f));
+            for(int i = 0; DC99_STAT_LEVEL >= 3 && i < DC99_PROF_LINES; ++i) {
                 prof_label_[i] = overlay_->ui->new_widget_as_label(i ? "" : "profiling...");
                 prof_label_[i]->set_anchor_point(0.0f, 1.0f);
-                prof_label_[i]->move_to(8.0f, window->height() - 44.0f - 22.0f * i);
+                prof_label_[i]->move_to(8.0f, window->height() - 98.0f - 22.0f * i);
                 prof_label_[i]->set_padding(4, 4, 1, 1);
                 prof_label_[i]->set_background_colour(smlt::Colour(0.0f, 0.0f, 0.0f, 0.75f));
             }
@@ -1815,19 +1818,17 @@ void GameScene::update(float dt) {
         if(fps_window_ >= 1.0f) {
             extern float dc99_ms[6];
             extern unsigned dc99_fast_tris, dc99_bake_ms;
-            extern float dc99_audio_pct;
-            char buf[200];
-            snprintf(buf, sizeof(buf), "%d fps worst %d | phys %d logic %d late %d draw %d gpu %d | music %d%%",
-                     (int) (fps_frames_ / fps_window_ + 0.5f), (int) (fps_worst_ * 1000.0f),
-                     (int) dc99_ms[0], (int) dc99_ms[1], (int) dc99_ms[2], (int) dc99_ms[3], (int) dc99_ms[4], (int) dc99_audio_pct);
-            {
-                size_t l = strlen(buf);
-                snprintf(buf + l, sizeof(buf) - l, " | tris %u calls %u fast %u bake %u",
-                         (unsigned) smlt::get_app()->stats->polygons_rendered(), (unsigned) smlt::get_app()->stats->subactors_rendered(),
-                         (unsigned) (dc99_fast_tris / (fps_frames_ ? fps_frames_ : 1)), dc99_bake_ms);
-                dc99_fast_tris = 0;
-            }
+            extern int dc99_no_fast;
+            const unsigned frames = fps_frames_ ? fps_frames_ : 1;
+            char buf[128];
+            snprintf(buf, sizeof(buf), "%d fps  worst %d ms  %s drawing  tris %u fast %u",
+                     (int) (fps_frames_ / fps_window_ + 0.5f), (int) (fps_worst_ * 1000.0f), dc99_no_fast ? "OLD" : "NEW",
+                     (unsigned) smlt::get_app()->stats->polygons_rendered(), dc99_fast_tris / frames);
+            dc99_fast_tris = 0;
             fps_label_->set_text(buf);
+            snprintf(buf, sizeof(buf), "phys %.1f logic %.1f late %.1f draw %.1f send %.1f  bake %u",
+                     dc99_ms[0], dc99_ms[1], dc99_ms[2], dc99_ms[3], dc99_ms[4], dc99_bake_ms);
+            fps_label2_->set_text(buf);
             fps_window_ = 0.0f; fps_worst_ = 0.0f; fps_frames_ = 0;
 #ifdef __DREAMCAST__
             if(++prof_ticks_ >= 3 && prof_label_[0]) {   /* profiler: 3-second windows */
@@ -1925,6 +1926,16 @@ void GameScene::update(float dt) {
     /* If the game is in play, then enable the pause menu stuff */
     if(status_ != GAME_STATUS_FINISHED) {
         if(pause_menu_visible_) {
+#ifdef __DREAMCAST__
+            if(fps_label_) {   /* DC99: with the readout on, Y while paused flips new/old drawing */
+                extern int dc99_no_fast;
+                static bool was_down = false;
+                auto pad = smlt::get_app()->window->input_state->game_controller(smlt::GameControllerIndex(0));
+                bool down = pad && pad->button_state(smlt::JOYSTICK_BUTTON_Y);
+                if(down && !was_down) dc99_no_fast = !dc99_no_fast;
+                was_down = down;
+            }
+#endif
             /* Handle navigation */
             if(input->axis_was_pressed("Controller0_Vertical")) {
                 if(input->axis_value_hard("Controller0_Vertical") > 0) {
