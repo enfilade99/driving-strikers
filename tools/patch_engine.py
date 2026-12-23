@@ -82,7 +82,7 @@ print("patched", p)
 p = root + "/simulant/application.cpp"
 s = open(p).read()
 timing = """
-#include <chrono>
+#include "time_keeper.h"
 float dc99_ms[6] = {0, 0, 0, 0, 0, 0};   /* fixed, update, late+gc, draw, swap, steps */
 static inline uint64_t dc99_now_us() {
     return smlt::TimeKeeper::now_in_us();   /* steady_clock only ticks about once a second here */
