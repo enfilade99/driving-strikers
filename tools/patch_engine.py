@@ -553,3 +553,234 @@ static bool dc99_try_fast(const Renderable* r, const MaterialPass* pass, const M
 void GL1RenderQueueVisitor::do_visit(const Renderable* renderable, const MaterialPass* material_pass, batcher::Iteration iteration) {
 """),
 ])
+
+
+# ---- DC99: less bookkeeping per frame (Dec 23) ----
+R = root + "/simulant/"
+
+# Text and particles were sent one glDrawArrays call per letter / per particle.
+# GLdc: optional "end a strip every N vertices" so many quads go in one call.
+sub(gl + "/draw.c", [
+    ("GL_FORCE_INLINE void genTriangleStrip(Vertex* output, GLuint count) {\n",
+     "int dc99_strip_len = 0;   /* DC99: >0 = the vertices are many strips of this length */\n"
+     "GL_FORCE_INLINE void genTriangleStrip(Vertex* output, GLuint count) {\n"
+     "    if(dc99_strip_len > 0) {\n"
+     "        for(GLuint i = dc99_strip_len - 1; i < count; i += dc99_strip_len) output[i].flags = GPU_CMD_VERTEX_EOL;\n"
+     "        return;\n"
+     "    }\n"),
+])
+sub(vis_dir + "/gl1x_render_queue_visitor.cpp", [
+    ("        for(std::size_t i = 0; i < renderable->vertex_range_count; ++i, ++range) {\n",
+     """        for(std::size_t i = 0; i < renderable->vertex_range_count; ++i, ++range) {
+#ifdef __DREAMCAST__
+            if(!::dc99_no_fast && renderable->arrangement == MESH_ARRANGEMENT_TRIANGLE_STRIP && range->count == 4) {
+                /* DC99: join neighbouring quads into one call */
+                const auto first = range->start;
+                uint32_t count = 4;
+                while(i + 1 < renderable->vertex_range_count && range[1].count == 4 && range[1].start == first + count) {
+                    count += 4; ++i; ++range;
+                }
+                ::dc99_strip_len = 4;
+                GLCheck(glDrawArrays, arrangement, first, count);
+                ::dc99_strip_len = 0;
+                total += count;
+                continue;
+            }
+#endif
+"""),
+    ("int dc99_no_fast = 0;  ", 'extern "C" { extern int dc99_strip_len; }\nint dc99_no_fast = 0;  '),
+])
+
+# The render queue has 501 priority lists and nearly all are empty, but every
+# view walked all of them three times (28 KB, more than the CPU's data cache).
+sub(R + "renderers/batching/render_queue.h", [
+    ("    void clean_empty_batches();\n",
+     "    void clean_empty_batches();\n\n"
+     "    uint32_t dc99_used_[(RENDER_PRIORITY_MAX - RENDER_PRIORITY_MIN + 31) / 32] = {0};   /* DC99: lists in use */\n"),
+])
+sub(R + "renderers/batching/render_queue.cpp", [
+    ("        auto& priority_queue = priority_queues_[queue_number];\n",
+     "        auto& priority_queue = priority_queues_[queue_number];\n"
+     "        dc99_used_[queue_number >> 5] |= 1u << (queue_number & 31);\n"),
+    ("    for(auto& queue: priority_queues_) {\n        queue.clear();\n    }\n",
+     "    for(std::size_t w = 0; w < sizeof(dc99_used_) / sizeof(dc99_used_[0]); ++w) {\n"
+     "        if(!dc99_used_[w]) continue;\n"
+     "        for(int b = 0; b < 32; ++b) if(dc99_used_[w] & (1u << b)) priority_queues_[w * 32 + b].clear();\n"
+     "        dc99_used_[w] = 0;\n"
+     "    }\n"),
+    ("    for(auto& queue: priority_queues_) {\n        IterationType",
+     "    for(std::size_t qi = 0; qi < priority_queues_.size(); ++qi) {\n"
+     "        if(!dc99_used_[qi >> 5]) { qi |= 31; continue; }\n"
+     "        if(!(dc99_used_[qi >> 5] & (1u << (qi & 31)))) continue;\n"
+     "        auto& queue = priority_queues_[qi];\n"
+     "        IterationType"),
+])
+
+# A new list of lights was allocated for every object, every frame.
+sub(R + "compositor.cpp", [
+    ("""            auto renderable_lights =
+                filter(lights, [&node](const LightPtr& light) -> bool {
+""", """            static std::vector<Light*> renderable_lights;   /* DC99: reuse the memory */
+            renderable_lights.clear();
+            auto dc99_affects = [&node](const Light* light) -> bool {
+"""),
+    ("""                        light->absolute_position(), light->range() * 2);
+                }
+            });
+""", """                        light->absolute_position(), light->range() * 2);
+                }
+            };
+            for(auto light: lights) if(dc99_affects(light)) renderable_lights.push_back(light);
+"""),
+    ("            std::partial_sort(renderable_lights.begin(),",
+     "            if(renderable_lights.size() > 1) std::partial_sort(renderable_lights.begin(),"),
+])
+
+# Materials: every change re-read ~25 properties and re-sent ~35 settings.
+# Remember each material's settings and only send what is different.
+sub(R + "assets/materials/core/material_property_overrider.h", [
+    ("    template<typename T>\n    bool set_property_value(MaterialPropertyNameHash hsh, const char* name, const T& value) {\n",
+     """    /* DC99: changes whenever a property is set or cleared */
+    static uint32_t dc99_next_rev() { static uint32_t n = 0; return ++n; }
+    uint32_t dc99_rev = dc99_next_rev();
+    struct DC99Snap {
+        uint32_t rev = 0, parent_rev = 0;
+        const void* parent = nullptr;
+        bool plain = false, lit = false, tex = false, depth_test = false, depth_write = false;
+        uint8_t depth_func = 0, cull = 0, blend = 0, shade = 0;
+    };
+    mutable DC99Snap dc99_snap;
+    bool dc99_snap_ok() const {
+        return dc99_snap.rev == dc99_rev && dc99_snap.parent == parent_ &&
+               (!parent_ || dc99_snap.parent_rev == parent_->dc99_rev);
+    }
+    void dc99_snap_mark() const {
+        dc99_snap.rev = dc99_rev; dc99_snap.parent = parent_;
+        dc99_snap.parent_rev = parent_ ? parent_->dc99_rev : 0;
+    }
+
+    template<typename T>
+    bool set_property_value(MaterialPropertyNameHash hsh, const char* name, const T& value) {
+        dc99_rev = dc99_next_rev();
+"""),
+])
+sub(R + "assets/materials/core/material_property_overrider.cpp", [
+    ("bool MaterialPropertyOverrider::clear_override(const unsigned hsh) {\n",
+     "bool MaterialPropertyOverrider::clear_override(const unsigned hsh) {\n    dc99_rev = dc99_next_rev();\n"),
+])
+sub(vis_dir + "/gl1x_render_queue_visitor.h", [
+    ("    const MaterialPass* pass_ = nullptr;\n",
+     "    const MaterialPass* pass_ = nullptr;\n"
+     "    MaterialPass::DC99Snap dc99_now_;      /* DC99: settings GL has at the moment */\n"
+     "    bool dc99_now_valid_ = false;\n"
+     "    bool dc99_change_pass(const MaterialPass* next);\n"),
+])
+sub(vis_dir + "/gl1x_render_queue_visitor.cpp", [
+    ("    pass_ = next;\n",
+     """    pass_ = next;
+#ifdef __DREAMCAST__
+    if(!::dc99_no_fast && dc99_change_pass(next)) return;
+    dc99_now_valid_ = false;
+#endif
+"""),
+    ("void GL1RenderQueueVisitor::change_material_pass(const MaterialPass* prev, const MaterialPass* next) {\n",
+     """#ifdef __DREAMCAST__
+bool GL1RenderQueueVisitor::dc99_change_pass(const MaterialPass* next) {
+    if(!next->dc99_snap_ok()) {
+        auto& s = next->dc99_snap;
+        const auto textures = next->textures_enabled();
+        s.lit = next->is_lighting_enabled();
+        s.tex = textures & 1;
+        s.depth_test = next->is_depth_test_enabled();
+        s.depth_write = next->is_depth_write_enabled();
+        s.depth_func = next->depth_func();
+        s.cull = next->cull_mode();
+        s.blend = next->blend_func();
+        s.shade = next->shade_model();
+        /* Lit or foggy materials take the full route */
+        s.plain = !s.lit && next->fog_mode() == FOG_MODE_NONE;
+        next->dc99_snap_mark();
+    }
+    const auto& s = next->dc99_snap;
+    if(!s.plain) return false;
+    auto& c = dc99_now_;
+    const bool all = !dc99_now_valid_;
+
+    if(all) {
+        glDisable(GL_LIGHTING);
+        glDisable(GL_FOG);
+    }
+    if(all || s.depth_test != c.depth_test) { if(s.depth_test) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST); }
+    if(all || s.depth_write != c.depth_write) glDepthMask(s.depth_write ? GL_TRUE : GL_FALSE);
+    if(all || s.depth_func != c.depth_func) {
+        switch(s.depth_func) {
+            case DEPTH_FUNC_NEVER: glDepthFunc(GL_NEVER); break;
+            case DEPTH_FUNC_LEQUAL: glDepthFunc(GL_LEQUAL); break;
+            case DEPTH_FUNC_ALWAYS: glDepthFunc(GL_ALWAYS); break;
+            case DEPTH_FUNC_EQUAL: glDepthFunc(GL_EQUAL); break;
+            case DEPTH_FUNC_GEQUAL: glDepthFunc(GL_GEQUAL); break;
+            case DEPTH_FUNC_GREATER: glDepthFunc(GL_GREATER); break;
+            case DEPTH_FUNC_LESS: glDepthFunc(GL_LESS); break;
+        }
+    }
+    if(all || s.tex != c.tex) {
+        if(s.tex) {
+            glEnable(GL_TEXTURE_2D);
+        } else {
+            glBindTexture(GL_TEXTURE_2D, 0);
+            glDisable(GL_TEXTURE_2D);
+        }
+    }
+    if(s.tex) bind_texture(0, next->diffuse_map(), next->diffuse_map_matrix());
+    if(all || s.cull != c.cull) {
+        if(s.cull == CULL_MODE_NONE) {
+            glDisable(GL_CULL_FACE);
+        } else {
+            glEnable(GL_CULL_FACE);
+            glCullFace(s.cull == CULL_MODE_FRONT_FACE ? GL_FRONT : s.cull == CULL_MODE_BACK_FACE ? GL_BACK : GL_FRONT_AND_BACK);
+        }
+    }
+    if(all || s.blend != c.blend) {
+        if(s.blend == BLEND_NONE) glDisable(GL_BLEND); else glEnable(GL_BLEND);
+        switch(s.blend) {
+            case BLEND_ADD: glBlendFunc(GL_ONE, GL_ONE); break;
+            case BLEND_ALPHA: glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); break;
+            case BLEND_COLOUR: glBlendFunc(GL_SRC_COLOR, GL_ONE_MINUS_SRC_COLOR); break;
+            case BLEND_MODULATE: glBlendFunc(GL_DST_COLOR, GL_ZERO); break;
+            case BLEND_ONE_ONE_MINUS_ALPHA: glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); break;
+            default: break;
+        }
+    }
+    if(all || s.shade != c.shade) glShadeModel(s.shade == SHADE_MODEL_SMOOTH ? GL_SMOOTH : GL_FLAT);
+    c = s;
+    dc99_now_valid_ = true;
+    return true;
+}
+#endif
+
+void GL1RenderQueueVisitor::change_material_pass(const MaterialPass* prev, const MaterialPass* next) {
+"""),
+    ("void GL1RenderQueueVisitor::apply_lights(const LightPtr* lights, const uint8_t count) {\n",
+     "void GL1RenderQueueVisitor::apply_lights(const LightPtr* lights, const uint8_t count) {\n"
+     "#ifdef __DREAMCAST__\n"
+     "    if(!::dc99_no_fast && dc99_now_valid_) return;   /* DC99: this material ignores lights */\n"
+     "#endif\n"),
+])
+
+# Which stage made the slowest frame slow? Kept until the readout collects it.
+sub(R + "application.cpp", [
+    ("float dc99_ms[6] = {0, 0, 0, 0, 0, 0};",
+     "float dc99_worst[7] = {0, 0, 0, 0, 0, 0, 0};   /* total, then the five stages, then physics steps */\n"
+     "static int dc99_steps = 0;\n"
+     "float dc99_ms[6] = {0, 0, 0, 0, 0, 0};"),
+    ("    uint64_t dc99_t0 = dc99_now_us();\n", "    dc99_steps = 0;\n    uint64_t dc99_t0 = dc99_now_us();\n"),
+    ("        stats_->increment_fixed_steps();\n", "        stats_->increment_fixed_steps();\n        ++dc99_steps;\n"),
+    ("            const float k = 0.05f; /* smoothed, in ms */\n",
+     "            if((dc99_t5 - dc99_t0) / 1000.0f > dc99_worst[0]) {\n"
+     "                const uint64_t t[6] = {dc99_t0, dc99_t1, dc99_t2, dc99_t3, dc99_t4, dc99_t5};\n"
+     "                dc99_worst[0] = (dc99_t5 - dc99_t0) / 1000.0f;\n"
+     "                for(int i = 0; i < 5; ++i) dc99_worst[i + 1] = (t[i + 1] - t[i]) / 1000.0f;\n"
+     "                dc99_worst[6] = dc99_steps;\n"
+     "            }\n"
+     "            const float k = 0.05f; /* smoothed, in ms */\n"),
+])

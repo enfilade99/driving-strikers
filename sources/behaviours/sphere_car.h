@@ -124,7 +124,7 @@ private:
     smlt::ParticleSystemPtr trail_;
 
     bool is_grounded_ = false;
-    bool jump_force_applied_ = false;
+    float jump_cooldown_ = 0.0f;   /* DC99: seconds until another jump is allowed */
     float boost_charge_rate_ = 1.0f;
     float boost_discharge_rate_ = 0.5f;
     float boost_level_ = 1.0f;

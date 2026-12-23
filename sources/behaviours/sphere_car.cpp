@@ -232,7 +232,6 @@ void SphereCarBehaviour::fixed_update(float dt) {
 }
 
 void SphereCarBehaviour::late_update(float dt) {
-    jump_force_applied_ = false;
 }
 
 void SphereCarBehaviour::set_controller(CarController* controller) {
@@ -361,7 +360,7 @@ void SphereCarBehaviour::check_ground(float dt) {
 
     GameScene::Hit hit;
 
-    if(game_->ray_cast(ray, &hit, ray_length, false)) {
+    if(game_->ray_cast(ray, &hit, ray_length, node_)) {
         is_grounded_ = true;
     } else {
         is_grounded_ = false;
@@ -369,16 +368,30 @@ void SphereCarBehaviour::check_ground(float dt) {
 }
 
 void SphereCarBehaviour::apply_jump(float dt) {
+    /* DC99: timed in game time. This used to be reset once per drawn frame, so a car
+     * that still counted as "on the ground" on the next frame got a second push on
+     * top of the first - and more often the higher the frame rate */
+    if(jump_cooldown_ > 0.0f) {
+        jump_cooldown_ -= dt;
+        return;
+    }
+
     if(!is_grounded_) {
         return;
     }
 
     float j = smlt::clamp(controller_->jump(), 0.0f, 1.0f);
-
-    if(std::abs(j) > 0.01f && !jump_force_applied_) {
-        ball_body_->add_acceleration_force(smlt::Vec3::POSITIVE_Y * profile_->jump_strength);
-        jump_force_applied_ = true;
+    if(std::abs(j) <= 0.01f) {
+        return;
     }
+
+    /* A car already moving up (bounced off another one) only gets topped up */
+    const float jump_speed = profile_->jump_strength * dt;
+    const float wanted = std::min(jump_speed, 1.25f * jump_speed - ball_body_->linear_velocity().y);
+    if(wanted > 0.0f) {
+        ball_body_->add_acceleration_force(smlt::Vec3::POSITIVE_Y * (wanted / dt));
+    }
+    jump_cooldown_ = 0.25f;
 }
 
 

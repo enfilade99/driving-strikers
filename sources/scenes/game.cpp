@@ -1839,9 +1839,13 @@ void GameScene::update(float dt) {
             extern int dc99_no_fast;
             const unsigned frames = fps_frames_ ? fps_frames_ : 1;
             char buf[128];
-            snprintf(buf, sizeof(buf), "%d fps  worst %d ms  %s drawing  tris %u fast %u",
-                     (int) (fps_frames_ / fps_window_ + 0.5f), (int) (fps_worst_ * 1000.0f), dc99_no_fast ? "OLD" : "NEW",
-                     (unsigned) smlt::get_app()->stats->polygons_rendered(), dc99_fast_tris / frames);
+            extern float dc99_worst[7];
+            snprintf(buf, sizeof(buf), "%d fps %s  worst %d = p%d(%d) l%d a%d d%d s%d  tris %u/%u",
+                     (int) (fps_frames_ / fps_window_ + 0.5f), dc99_no_fast ? "OLD" : "NEW", (int) (fps_worst_ * 1000.0f),
+                     (int) dc99_worst[1], (int) dc99_worst[6], (int) dc99_worst[2], (int) dc99_worst[3],
+                     (int) dc99_worst[4], (int) dc99_worst[5],
+                     dc99_fast_tris / frames, (unsigned) smlt::get_app()->stats->polygons_rendered());
+            for(float& w : dc99_worst) w = 0.0f;
             dc99_fast_tris = 0;
             fps_label_->set_text(buf);
             snprintf(buf, sizeof(buf), "phys %.1f logic %.1f late %.1f draw %.1f send %.1f  bake %u",
@@ -2940,13 +2944,19 @@ static bool intersects_plane(const smlt::Ray& r, const smlt::Plane& p, smlt::Vec
     return false;
 }
 
-bool GameScene::ray_cast(const smlt::Ray& ray, Hit* result, float max_length, bool include_cars) {
+bool GameScene::ray_cast(const smlt::Ray& ray, Hit* result, float max_length, const smlt::Actor* ignore_car) {
     Hit nearest;
 
     static float r = 0.0f;
 
     for(auto& car: cars_) {
         if(!car) {
+            continue;
+        }
+
+        /* DC99: a car must not count itself as ground. The ray starts inside the car's own
+         * sphere, so a fast falling car could "land" on itself and jump again in mid air */
+        if(ignore_car && (const smlt::Actor*) car == ignore_car) {
             continue;
         }
 

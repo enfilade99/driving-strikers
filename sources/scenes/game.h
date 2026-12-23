@@ -172,7 +172,7 @@ public:
         float distance = std::numeric_limits<float>::max();
     };
 
-    bool ray_cast(const smlt::Ray& ray, Hit* result, float max_length=std::numeric_limits<float>::max(), bool include_cars=true);
+    bool ray_cast(const smlt::Ray& ray, Hit* result, float max_length=std::numeric_limits<float>::max(), const smlt::Actor* ignore_car=nullptr);
 
     const smlt::ActorPtr car(uint8_t i) const {
         return cars_[i];
