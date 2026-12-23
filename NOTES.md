@@ -76,3 +76,4 @@ Found and fixed:
 Readout: "worst N = p(steps) l a d s" = physics, logic, late, draw, send of the slowest frame that second.
 Emulator: old/new drawing identical on beach, lava, city; menu sounds match the wavs; worst frame 19 ms over 5 goals
 (was 13-31 ms physics spikes). Emulator timing is not hardware timing.
+- Whistle after a goal was silent (positional, 1 unit range); now ambient like the countdown.

@@ -3395,7 +3395,8 @@ void GameScene::reset_pitch(float teleport_delay) {
     }
 
     auto sound = stage_->assets->find_sound("Whistle");
-    stage_camera_->play_sound(sound);
+    /* DC99: was positional with a 1 unit range, which made it silent */
+    stage_camera_->play_sound(sound, smlt::AUDIO_REPEAT_NONE, smlt::DISTANCE_MODEL_AMBIENT);
 }
 
 smlt::Vec3 GameScene::calc_starting_position(int car_index) {
