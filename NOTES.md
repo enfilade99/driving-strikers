@@ -61,3 +61,18 @@ The "5 ms in _glApplyScissor" is a profiler artefact: the function runs once per
 threads get their turn there. Ignore it.
 Next: numbers without the profiler (cheat twice) on every stadium. Then trim "draw": ~85 draw calls cost 14 ms, mostly
 engine bookkeeping (material state re-sent for every change, light sorting per object, UI/readout text).
+
+### Dec 23 evening: hitches and menus
+Adam's photos (fast path build, no profiler): beach 42-53 fps, lava 46-49, city 48-50. Hitches of 116 ms near goals.
+Found and fixed:
+- ALdc's mixer thread slept 10 ms per playing sound while holding the lock every audio call needs, so starting a
+  sound (about 7 calls) stalled the game several times over. Hit crashes, goals and every menu beep.
+- Every play re-uploaded the whole sound to the sound chip (goal explosion 122 KB). Short mono sounds now go up once at
+  load and are shared (1 MB cache, oldest unused dropped first).
+- Text and particles were one draw call per letter/particle; now joined.
+- Materials: only changed settings are re-sent. Render queue: skips its ~500 empty lists.
+- Huge jump: a car could count itself as ground while falling, and the "already jumped" flag was reset per drawn frame.
+  Now ignores itself, 0.25 s between jumps, and upward speed is capped at 1.25x a normal jump.
+Readout: "worst N = p(steps) l a d s" = physics, logic, late, draw, send of the slowest frame that second.
+Emulator: old/new drawing identical on beach, lava, city; menu sounds match the wavs; worst frame 19 ms over 5 goals
+(was 13-31 ms physics spikes). Emulator timing is not hardware timing.
