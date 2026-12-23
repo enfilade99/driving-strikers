@@ -129,6 +129,24 @@ void scroll_uvs(LevelState::ScrollState* state, float u_offset, float v_offset, 
     state->t += dt;
     auto mesh = state->submesh->mesh.get();
 
+#ifdef __DREAMCAST__
+    /* DC99: don't rewrite the model every frame, just tell the renderer how far to
+     * move the texture (see the fast path in tools/patch_engine.py) */
+    if(state->submesh->type() == smlt::SUBMESH_TYPE_RANGED && state->submesh->vertex_range_count()) {
+        auto& list = mesh->vertex_data->dc99_scroll;
+        const uint32_t first = state->submesh->vertex_ranges()->start;
+        auto it = list.begin();
+        while(it != list.end() && it->first != first) ++it;
+        if(it == list.end()) it = list.insert(list.end(), {first, 0.0f, 0.0f});
+        /* whole repeats look the same: keep the numbers small and precise */
+        it->u = u_offset - __builtin_floorf(u_offset);
+        it->v = v_offset - __builtin_floorf(v_offset);
+        state->last_u_offset = u_offset;
+        state->last_v_offset = v_offset;
+        return;
+    }
+#endif
+
     /* Manipulate the UVs */
     if(state->submesh->type() == smlt::SUBMESH_TYPE_INDEXED) {
         for(auto idx: state->submesh->index_data->all()) {

@@ -206,13 +206,13 @@ open(gl + "/draw.c", "a").write("""
 #include "dc99_fast.h"
 #define DC99_MARK 0xDC990001u
 #define DC99_ARENA (64 * 1024)
-typedef struct { Matrix4x4 mat; const void* verts; uint32_t nruns; uint32_t pad[6]; DC99Run runs[]; } DC99Record;
+typedef struct { Matrix4x4 mat; const void* verts; uint32_t nruns; float du, dv; uint32_t pad[4]; DC99Run runs[]; } DC99Record;
 static uint8_t __attribute__((aligned(32))) dc99_arena[DC99_ARENA];
 static uint32_t dc99_arena_used = 0;
 
 void dc99GLFrameReset(void) { dc99_arena_used = 0; }
 
-int dc99GLDrawBaked(const void* verts, const DC99Run* runs, uint32_t nruns) {
+int dc99GLDrawBaked(const void* verts, const DC99Run* runs, uint32_t nruns, float du, float dv) {
     if(!nruns) return 1;
     if(_glIsLightingEnabled()) return 0;
     uint32_t bytes = (sizeof(DC99Record) + nruns * sizeof(DC99Run) + 31) & ~31u;
@@ -235,6 +235,7 @@ int dc99GLDrawBaked(const void* verts, const DC99Run* runs, uint32_t nruns) {
     DownloadMatrix4x4(&rec->mat);
     rec->verts = verts;
     rec->nruns = nruns;
+    rec->du = du; rec->dv = dv;
     for(uint32_t i = 0; i < nruns; ++i) rec->runs[i] = runs[i];
 
     v->flags = DC99_MARK;
@@ -269,7 +270,7 @@ sub(sh4, [
 """, """#include "../dc99_fast.h"
 #include "../dc99_loop.h"
 #define DC99_MARK 0xDC990001u
-typedef struct { Matrix4x4 mat; const void* verts; uint32_t nruns; uint32_t pad[6]; DC99Run runs[]; } DC99Record;
+typedef struct { Matrix4x4 mat; const void* verts; uint32_t nruns; float du, dv; uint32_t pad[4]; DC99Run runs[]; } DC99Record;
 static void dc99_replay(const Vertex* mark);
 
 static void dc99_submit_core(Vertex* vertices, int n) {
@@ -305,7 +306,7 @@ static void dc99_submit_core(Vertex* vertices, int n) {
 
 /* Strips that may cross the near plane. Most turn out not to: those are sent as
  * they are. The rest become separate triangles for the normal clipping code. */
-static void dc99_clip_run(const Vertex* s, uint32_t n) {
+static void dc99_clip_run(const Vertex* s, uint32_t n, float du, float dv) {
     static Vertex __attribute__((aligned(32))) strip[48];      /* baked strips are 42 at most */
     static Vertex __attribute__((aligned(32))) tri[3];
     while(n) {
@@ -315,7 +316,7 @@ static void dc99_clip_run(const Vertex* s, uint32_t n) {
             PREFETCH(s + 2);
             last = (s->flags == GPU_CMD_VERTEX_EOL);
             o->flags = s->flags;
-            o->uv[0] = s->uv[0]; o->uv[1] = s->uv[1];
+            o->uv[0] = s->uv[0] + du; o->uv[1] = s->uv[1] + dv;
             *((uint32_t*) o->bgra) = *((const uint32_t*) s->bgra);
             TransformVertex(s->xyz[0], s->xyz[1], s->xyz[2], 1.0f, o->xyz, &o->w);
             behind += (o->xyz[2] < -o->w);
@@ -344,7 +345,8 @@ static void dc99_replay(const Vertex* mark) {
     UploadMatrix4x4(&rec->mat);
     for(uint32_t i = 0; i < rec->nruns; ++i) {
         const DC99Run* r = &rec->runs[i];
-        if(r->clip) dc99_clip_run(verts + r->start, r->count);
+        if(r->clip) dc99_clip_run(verts + r->start, r->count, rec->du, rec->dv);
+        else if(rec->du != 0.0f || rec->dv != 0.0f) dc99_send_uv(verts + r->start, r->count, sq_dest_addr, rec->du, rec->dv);
         else dc99_send(verts + r->start, r->count, sq_dest_addr);
     }
 }
@@ -373,7 +375,10 @@ open(gl + "/flush.c", "w").write(t)
 sub(root + "/simulant/vertex_data.h", [
     ("    bool clone_into(VertexData& other);\n\nprivate:\n",
      "    bool clone_into(VertexData& other);\n\n"
-     "    mutable std::shared_ptr<void> dc99_baked;   /* DC99 fast path cache */\n\nprivate:\n"),
+     "    mutable std::shared_ptr<void> dc99_baked;   /* DC99 fast path cache */\n"
+     "    /* DC99: texture scroll per submesh (by first vertex), applied while drawing */\n"
+     "    struct DC99Scroll { uint32_t first; float u, v; };\n"
+     "    std::vector<DC99Scroll> dc99_scroll;\n\nprivate:\n"),
     ("#include <vector>\n", "#include <vector>\n#include <memory>\n"),
 ])
 
@@ -399,12 +404,13 @@ struct DC99Entry {
 };
 typedef std::vector<DC99Entry> DC99Cache;
 
-/* cheap fingerprint, in case vertices are edited without telling anyone */
-uint32_t dc99_hash(const smlt::VertexData* vd) {
-    const uint32_t n = vd->count(), st = vd->stride();
+/* cheap fingerprint of five of the submesh's vertices, in case they are edited
+ * without telling anyone */
+uint32_t dc99_hash(const smlt::VertexData* vd, const uint32_t* idx, uint32_t n) {
+    const uint32_t st = vd->stride();
     uint32_t h = n;
-    for(uint32_t i = 0; i < 3; ++i) {
-        const uint32_t* w = (const uint32_t*) (vd->data() + st * ((n - 1) * i / 2));
+    for(uint32_t i = 0; i < n; ++i) {
+        const uint32_t* w = (const uint32_t*) (vd->data() + st * idx[i]);
         for(uint32_t k = 0; k < st / 4; ++k) h = (h ^ w[k]) * 16777619u;
     }
     return h;
@@ -439,7 +445,12 @@ static bool dc99_try_fast(const Renderable* r, const MaterialPass* pass, const M
         first = r->vertex_ranges[0].start;
         for(std::size_t i = 0; i < r->vertex_range_count; ++i) elements += r->vertex_ranges[i].count;
     }
-    if(elements < 30) return false;
+    float du = 0.0f, dv = 0.0f;
+    bool scrolls = false;
+    for(const auto& sc : vd->dc99_scroll) {
+        if(!r->index_element_count && sc.first == first) { du = sc.u; dv = sc.v; scrolls = true; break; }
+    }
+    if(elements < 30 && !scrolls) return false;
 
     /* Find (or start) this submesh's entry */
     if(!vd->dc99_baked) vd->dc99_baked = std::make_shared<DC99Cache>();
@@ -456,7 +467,14 @@ static bool dc99_try_fast(const Renderable* r, const MaterialPass* pass, const M
     }
 
     /* Only bake meshes that hold still */
-    const uint32_t hash = dc99_hash(vd);
+    uint32_t sample[5], ns = 0;
+    if(r->index_element_count) {
+        sample[ns++] = 0; sample[ns++] = vd->count() / 2; sample[ns++] = vd->count() - 1;
+    } else {
+        const uint32_t n0 = r->vertex_ranges[0].count;
+        for(uint32_t i = 0; i < 5; ++i) sample[ns++] = first + (n0 - 1) * i / 4;
+    }
+    const uint32_t hash = dc99_hash(vd, sample, ns);
     if(e->hash != hash || e->updated != vd->last_updated() || e->elements != elements) {
         if(e->baked) { e->baked.reset(); e->needed = 120; }
         e->hash = hash; e->updated = vd->last_updated(); e->elements = elements;
@@ -525,7 +543,7 @@ static bool dc99_try_fast(const Renderable* r, const MaterialPass* pass, const M
             runs.push_back(DC99Run{c.start, c.count, clip});
         }
     }
-    if(!runs.empty() && !dc99GLDrawBaked(e->baked->verts, &runs[0], runs.size())) return false;
+    if(!runs.empty() && !dc99GLDrawBaked(e->baked->verts, &runs[0], runs.size(), du, dv)) return false;
     ::dc99_fast_tris += tris;
     get_app()->stats->increment_polygons_rendered(r->arrangement, tris * 3);
     return true;
