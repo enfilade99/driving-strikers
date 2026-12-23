@@ -178,23 +178,120 @@ open(p, "w").write(s)
 print("patched logging (level check before formatting)")
 
 
-# DC99: debug switch - skip drawing big meshes (the stadium) to measure the
-# frame rate ceiling a faster stadium renderer could reach.
+# DC99: chunk culling for big static meshes (the stadiums).
+# Each vertex range of a big triangle mesh is split into chunks of 96 vertices
+# (32 triangles) with a bounding sphere, computed once. Every frame only the
+# chunks inside the camera's view are sent to GLdc, merged into runs so the
+# number of draw calls stays low. dc99_no_chunk_cull = 1 turns it off (third
+# cheat entry) to compare on the same boot.
 p = root + "/simulant/renderers/gl1x/gl1x_render_queue_visitor.cpp"
 s = open(p).read()
-a = """    // Don't bother doing *anything* if there is nothing to render
-    if(!element_count && !vertex_range_count) {
-        return;
-    }
+s = s.replace('#include "gl1x_render_queue_visitor.h"', """#include "gl1x_render_queue_visitor.h"
+#include <unordered_map>
+#include <vector>
+#include <cmath>""", 1)
+helpers = """
+int dc99_no_chunk_cull = 0;
+namespace {
+struct DC99ChunkKey {
+    const void* vd; uint32_t start, count;
+    bool operator==(const DC99ChunkKey& o) const { return vd == o.vd && start == o.start && count == o.count; }
+};
+struct DC99ChunkKeyHash {
+    size_t operator()(const DC99ChunkKey& k) const { return (size_t) k.vd ^ (k.start * 2654435761u) ^ (k.count << 7); }
+};
+struct DC99Sphere { float x, y, z, r; };
+static const uint32_t DC99_CHUNK = 96;
+static std::unordered_map<DC99ChunkKey, std::vector<DC99Sphere>, DC99ChunkKeyHash> dc99_chunks;
+}
 """
-assert a in s, "do_visit anchor missing"
-s = s.replace(a, a + """
-    {
-        if(::dc99_hide_big_meshes && renderable->vertex_data && renderable->vertex_data->count() > 1500) {
-            return;
+s = s.replace("namespace smlt {", helpers + "namespace smlt {", 1)
+old = """        auto range = renderable->vertex_ranges;
+        auto total = 0;
+        for(std::size_t i = 0; i < renderable->vertex_range_count; ++i, ++range) {
+            GLCheck(
+                glDrawArrays,
+                arrangement, range->start, range->count
+            );
+
+            total += range->count;
         }
-    }
-""", 1)
-s = s.replace("namespace smlt {", "int dc99_hide_big_meshes = 0;\nnamespace smlt {", 1)
+"""
+assert old in s, "range loop anchor missing"
+new = """        auto range = renderable->vertex_ranges;
+        auto total = 0;
+        const VertexData* vd = renderable->vertex_data;
+        const bool cull = !::dc99_no_chunk_cull && arrangement == GL_TRIANGLES && vd &&
+            vd->count() > 1500 && vd->vertex_specification().position_attribute == VERTEX_ATTRIBUTE_3F;
+        float planes[6][4];
+        if(cull) {
+            /* Frustum planes in model space from the model-view-projection matrix */
+            Mat4 mvp = projection * modelview;
+            const float* m = mvp.data();
+            for(int p = 0; p < 6; ++p) {
+                int row = p / 2; float sgn = (p & 1) ? -1.0f : 1.0f;
+                float a = m[3] + sgn * m[row], b = m[7] + sgn * m[4 + row];
+                float c = m[11] + sgn * m[8 + row], d = m[15] + sgn * m[12 + row];
+                float len = sqrtf(a * a + b * b + c * c);
+                if(len > 0.0f) { a /= len; b /= len; c /= len; d /= len; }
+                planes[p][0] = a; planes[p][1] = b; planes[p][2] = c; planes[p][3] = d;
+            }
+        }
+        for(std::size_t i = 0; i < renderable->vertex_range_count; ++i, ++range) {
+            if(!cull || range->count <= DC99_CHUNK) {
+                GLCheck(glDrawArrays, arrangement, range->start, range->count);
+                total += range->count;
+                continue;
+            }
+            DC99ChunkKey key{vd, (uint32_t) range->start, (uint32_t) range->count};
+            auto it = dc99_chunks.find(key);
+            if(it == dc99_chunks.end()) {
+                std::vector<DC99Sphere> spheres;
+                for(uint32_t c0 = 0; c0 < range->count; c0 += DC99_CHUNK) {
+                    uint32_t n = std::min(DC99_CHUNK, (uint32_t) range->count - c0);
+                    float mn[3] = {1e30f, 1e30f, 1e30f}, mx[3] = {-1e30f, -1e30f, -1e30f};
+                    for(uint32_t v = 0; v < n; ++v) {
+                        const Vec3* pos = vd->position_at<Vec3>(range->start + c0 + v);
+                        float q[3] = {pos->x, pos->y, pos->z};
+                        for(int k = 0; k < 3; ++k) { mn[k] = std::min(mn[k], q[k]); mx[k] = std::max(mx[k], q[k]); }
+                    }
+                    DC99Sphere sp;
+                    sp.x = 0.5f * (mn[0] + mx[0]); sp.y = 0.5f * (mn[1] + mx[1]); sp.z = 0.5f * (mn[2] + mx[2]);
+                    float r2 = 0.0f;
+                    for(uint32_t v = 0; v < n; ++v) {
+                        const Vec3* pos = vd->position_at<Vec3>(range->start + c0 + v);
+                        float dx = pos->x - sp.x, dy = pos->y - sp.y, dz = pos->z - sp.z;
+                        r2 = std::max(r2, dx * dx + dy * dy + dz * dz);
+                    }
+                    sp.r = sqrtf(r2);
+                    spheres.push_back(sp);
+                }
+                it = dc99_chunks.emplace(key, std::move(spheres)).first;
+            }
+            const auto& spheres = it->second;
+            uint32_t run_start = 0, run_len = 0;
+            for(uint32_t c = 0; c < spheres.size(); ++c) {
+                const DC99Sphere& sp = spheres[c];
+                bool visible = true;
+                for(int p = 0; p < 6; ++p) {
+                    if(planes[p][0] * sp.x + planes[p][1] * sp.y + planes[p][2] * sp.z + planes[p][3] < -sp.r) { visible = false; break; }
+                }
+                uint32_t c0 = c * DC99_CHUNK;
+                uint32_t n = std::min(DC99_CHUNK, (uint32_t) range->count - c0);
+                if(visible) {
+                    if(!run_len) run_start = c0;
+                    run_len += n;
+                } else if(run_len) {
+                    GLCheck(glDrawArrays, arrangement, range->start + run_start, run_len);
+                    total += run_len; run_len = 0;
+                }
+            }
+            if(run_len) {
+                GLCheck(glDrawArrays, arrangement, range->start + run_start, run_len);
+                total += run_len;
+            }
+        }
+"""
+s = s.replace(old, new, 1)
 open(p, "w").write(s)
-print("patched", p, "(hide big meshes switch)")
+print("patched", p, "(chunk culling)")

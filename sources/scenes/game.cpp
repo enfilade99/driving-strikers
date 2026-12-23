@@ -70,8 +70,8 @@ static CollisionFilter CONTACT_FILTER;
 void enable_stat_bar() {
     STAT_BAR_ENABLED = true;
     if(DC99_STAT_LEVEL < 3) ++DC99_STAT_LEVEL;
-    extern int dc99_hide_big_meshes;
-    dc99_hide_big_meshes = (DC99_STAT_LEVEL >= 3);   /* DC99: third cheat entry hides the stadium (speed test) */
+    extern int dc99_no_chunk_cull;
+    dc99_no_chunk_cull = (DC99_STAT_LEVEL >= 3);   /* DC99: third cheat entry turns stadium chunk culling off (compare) */
 }
 
 static smlt::RandomGenerator& rgen() {
