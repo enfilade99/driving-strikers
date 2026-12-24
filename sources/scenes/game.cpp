@@ -1908,9 +1908,9 @@ void GameScene::update(float dt) {
         handle_client_messages();
 
         /* Interpolate towards the snapshot */
-        update_playback_delay(dt);
+        update_playback(dt);
         update_net_readout(dt);
-        auto st = snapshot_time_ - playback_delay_;
+        auto st = play_clock_ + play_offset_;
         auto snapshots = snapshot_buffer_.target_snapshots(st);
         if(snapshots.first) {
             apply_snapshot(*snapshots.first, *snapshots.second, st);
@@ -2283,13 +2283,14 @@ void GameScene::handle_client_messages() {
                 /* If we received a later snapshot time that we had, then align
                  * our snapshot time with it */
                 auto st = snapshot_time(msg);
-                /* DC99: how late did this one arrive, compared with the quickest we've seen? */
-                late_peak_ = std::max(late_peak_, std::min(snapshot_time_ - st, 1.0f));
                 if(st > snapshot_time_) {
                     snapshot_time_ = st;
                 }
 
-                snapshot_buffer_.push(msg);
+                if(snapshot_buffer_.push(msg)) {
+                    arrival_offset_[arrivals_++ % ARRIVALS] = st - play_clock_;
+                    if(arrivals_ >= 2 * ARRIVALS) arrivals_ -= ARRIVALS;
+                }
             } else {
                 S_ERROR("Couldn't parse SnapshotMessage");
             }
@@ -2642,17 +2643,25 @@ bool GameScene::update_dedicated(float dt) {
 /* DC99: other players are shown slightly in the past so there is always a newer position to move
  * towards. Retail always used 136 ms: too short on a modem (stutter), longer than needed on a BBA (lag).
  * This follows how unevenly the updates really arrive, and changes slowly enough not to be seen. */
-void GameScene::update_playback_delay(float dt) {
-    late_peak_ = std::max(0.0f, late_peak_ - 0.015f * dt);   /* forget a bad patch over some seconds */
-    snapshot_time_ -= 0.002f * dt;                           /* let the clocks drift back together */
+void GameScene::update_playback(float dt) {
+    play_clock_ += dt;
+    if(!arrivals_) return;
 
-    const float target = smlt::clamp(late_peak_ + 1.3f * NETWORK_SNAPSHOT_RATE,
-                                     1.5f * NETWORK_SNAPSHOT_RATE, 10.0f * NETWORK_SNAPSHOT_RATE);
-    if(playback_delay_ < target) {
-        playback_delay_ = std::min(target, playback_delay_ + 0.25f * dt);
-    } else {
-        playback_delay_ = std::max(target, playback_delay_ - 0.05f * dt);
+    /* Each arrival tells us "server time minus our clock". The smallest one in the last few seconds is
+     * the latest any update came, so playing just behind that means the next one is always here in time */
+    float slowest = arrival_offset_[0], quickest = arrival_offset_[0];
+    for(int i = 1; i < std::min(arrivals_, int(ARRIVALS)); ++i) {
+        slowest = std::min(slowest, arrival_offset_[i]);
+        quickest = std::max(quickest, arrival_offset_[i]);
     }
+    const float target = slowest - 1.25f * NETWORK_SNAPSHOT_RATE;
+    const float off = target - play_offset_;
+    if(std::abs(off) > 0.5f) {
+        play_offset_ = target;                                  /* first one, or a long freeze */
+    } else {
+        play_offset_ += smlt::clamp(off, -0.25f * dt, 0.08f * dt);  /* too small a speed change to see */
+    }
+    playback_delay_ = quickest - play_offset_;
 }
 
 /* DC99: once a second, the state of the connection (on screen if the cheat was entered) */

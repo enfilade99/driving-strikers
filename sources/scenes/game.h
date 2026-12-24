@@ -329,8 +329,11 @@ private:
      * activation */
     float snapshot_time_ = 0.0f;
     float playback_delay_ = 3.0f / 22.0f;   /* DC99 */
-    float late_peak_ = 0.0f;
-    void update_playback_delay(float dt);
+    static const int ARRIVALS = 66;            /* 3 seconds' worth */
+    float arrival_offset_[ARRIVALS];
+    int arrivals_ = 0;
+    float play_clock_ = 0.0f, play_offset_ = -100.0f;
+    void update_playback(float dt);
     SnapshotBuffer snapshot_buffer_;
 
     /** Returns the time in seconds that this snapshot is from the start
