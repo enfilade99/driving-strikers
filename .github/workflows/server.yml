@@ -57,6 +57,7 @@ jobs:
           mkdir -p /tmp/s && cp -r out/. /tmp/s/ && mkdir -p /tmp/s/game/assets && cp -r disc/assets/dc99 /tmp/s/game/assets/ && cd /tmp/s
           git clone -q --depth 1 --filter=blob:none --sparse https://github.com/google/fonts /gf && git -C /gf sparse-checkout set ofl/kanit
           mkdir -p game/assets/fonts/Kanit && cp /gf/ofl/kanit/*.ttf game/assets/fonts/Kanit/
+          cp -r /simulant/assets game/assets/simulant; [ -d game/assets/simulant/simulant ] && cp -r game/assets/simulant/simulant/. game/assets/simulant/ || true
           echo '{"public_host": "127.0.0.1", "results": "/tmp/s/results.jsonl"}' > c.json
           (cd game && sleep 5 | HOME=/tmp/s LD_LIBRARY_PATH=. timeout 8 ./driving-strikers --dc99-port 30105 2>&1 | grep -E 'DC99|ERROR' | tail -15) || true
           python3 -u ds_lobby.py c.json > log.txt 2>&1 & sleep 2
