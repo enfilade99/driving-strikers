@@ -849,7 +849,7 @@ void GameScene::load() {
         5.0f, 2000.0f
     );
 
-    camera->move_to(0, 60, 100);
+    camera->move_to(smlt::Vec3(0, 60, 100) * CameraBehaviour::distance());
 
     window->set_audio_listener(stage_camera_);
 
@@ -1958,6 +1958,18 @@ void GameScene::update(float dt) {
                 was_down = down;
             }
 #endif
+            /* DC99: X while paused changes how close the camera sits */
+            if(input->axis_was_pressed("X")) {
+                CameraBehaviour::next_distance();
+                auto cam = stage_camera_->behaviour<CameraBehaviour>();
+                if(cam && !cam->is_paused()) {
+                    cam->snap();
+                } else {
+                    stage_camera_->move_to(smlt::Vec3(0, 60, 100.0f) * CameraBehaviour::distance());
+                    stage_camera_->look_at(smlt::Vec3());
+                }
+            }
+
             /* Handle navigation */
             if(input->axis_was_pressed("Controller0_Vertical")) {
                 if(input->axis_value_hard("Controller0_Vertical") > 0) {
@@ -2541,7 +2553,7 @@ void GameScene::pause_camera_follow() {
         b->disable();
     }
 
-    stage_camera_->move_to(smlt::Vec3(0, 60, 100.0f));
+    stage_camera_->move_to(smlt::Vec3(0, 60, 100.0f) * CameraBehaviour::distance());
     stage_camera_->look_at(smlt::Vec3());
 }
 

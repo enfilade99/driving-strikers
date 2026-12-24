@@ -46,6 +46,13 @@ public:
 
     void update(float dt) override;
 
+    /* DC99: how far back the camera sits. 1.0 is the retail distance */
+    static float distance();
+    static void next_distance();
+
+    /* Jump straight to where the camera wants to be */
+    void snap() { follow(1.0f); }
+
     const char* name() const override {
         return "BallCam";
     }
@@ -69,6 +76,8 @@ private:
     smlt::ActorPtr* cars_;
 
     bool is_paused_ = false;
+
+    void follow(float amount);
 
     // Visible height 1 meter in front
     const float cameraView_ = 2.0f * std::tan(0.5f * smlt::Radians(smlt::Degrees(45.0f)).value);

@@ -41,16 +41,30 @@ float CameraBehaviour::calculate_zoom_distance(smlt::AABB &box) {
     return std::min(distance, max_zoom);
 }
 
+static const float DISTANCES[] = {0.8f, 0.67f, 1.0f};
+static int distance_index = 0;
+
+float CameraBehaviour::distance() {
+    return DISTANCES[distance_index];
+}
+
+void CameraBehaviour::next_distance() {
+    distance_index = (distance_index + 1) % 3;
+}
+
 void CameraBehaviour::update(float dt) {
     if(is_paused_) {
         return;
     }
 
-    /* Simple logic, follow the ball! */
     /* DC99: this was sqrt(1 - 0.95^dt), which follows faster the higher the frame rate.
      * Same speed at any frame rate now, matched to retail on Dreamcast (about 22 fps) */
     const float follow_per_second = 1.08f;
-    float speed = 1.0f - __builtin_expf(-follow_per_second * dt);
+    follow(1.0f - __builtin_expf(-follow_per_second * dt));
+}
+
+void CameraBehaviour::follow(float speed) {
+    /* Simple logic, follow the ball! */
     const float height = 50.0f;
     const float zdist = -70.0f;
 
@@ -61,6 +75,9 @@ void CameraBehaviour::update(float dt) {
 
     desired_pos.x = smlt::clamp(desired_pos.x, -60.0f, 60.0f);
     desired_pos.z = smlt::clamp(desired_pos.z, 80.0f, 100.0f);
+
+    desired_pos.y *= distance();
+    desired_pos.z *= distance();
 
     camera_->move_to(camera_->absolute_position().lerp(desired_pos, speed));
 
