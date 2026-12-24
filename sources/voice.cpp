@@ -30,8 +30,7 @@ bool say(const std::string& name) {
         if(!app->vfs->locate_file(path)) return false;
 
         /* One line at a time: the latest choice wins */
-        if(talking && !talking->is_destroyed()) talking->stop();
-        talking.reset();
+        if(talking) talking->stop();
 
         smlt::SoundFlags flags;
         flags.stream_audio = false;
