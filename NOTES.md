@@ -116,3 +116,14 @@ for the screen). Started at 15-18.
 - One cheat at the title shows the connection online: ping (worst), lost %, longest gap, buffer, dry (frames with no new data).
 - Emulator: BBA ping ~45 ms, modem ~88 ms, 0% lost. Four players with 3% loss fine. Real hardware not tested yet.
 - Next: hardware test modem and BBA; then own-car prediction so steering reacts at once; router ports and public address.
+
+### Dec 24, morning: real hardware online, then prediction
+- First real test (BBA at home): signed in at once, ping 43 ms, 0% lost, no dry frames. Felt laggier than offline, as expected:
+  your car waited for the server plus the buffer, about 1/8 second.
+- The Pi's own firewall (nftables, /etc/nftables.conf) needs TCP 8099 and UDP 30100-30103 open. Backup: /etc/nftables.conf.before-strikers
+- Prediction (sources/scenes/game_prediction.cpp): your car, the ball and the other cars are simulated on your console with the normal
+  physics; every server update says where things were, and the difference is worked in over about a tenth of a second.
+- Measured with tools/server/lagtest.py (real client code, simulated bad connections). Typical own-car difference from the server:
+  home 0.3 units, 140 ms ping 0.4, 240 ms ping with 6% loss about 1.
+- Readout is now: ping (worst), lost, gap, lead (ms our picture is ahead of the last server update), off (worst car/ball difference that second).
+- Message format changed: console and Pi must be updated together (protocol 0xDC990002).
