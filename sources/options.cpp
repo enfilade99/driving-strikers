@@ -112,7 +112,8 @@ bool Options::save() {
     json += _F("\"rumble\": {0}, ").format(rumble_enabled ? "true" : "false");
     json += _F("\"sixty_hz\": {0}, ").format(sixty_hz ? "true" : "false");
     json += _F("\"upnp_enabled\": {0}, ").format(upnp_enabled ? "true" : "false");   /* DC99: a comma was missing before this one */
-    json += _F("\"camera\": {0}").format(camera);
+    json += _F("\"camera\": {0}, ").format(camera);
+    json += _F("\"language\": \"{0}\"").format(smlt::network::json_escape(language));
     json += "}";
 
 #ifdef __DREAMCAST__
@@ -325,6 +326,10 @@ bool Options::reload(bool force) {
 
     if (json->has_key("sixty_hz")) {
         opts->sixty_hz = json["sixty_hz"]->to_bool().value_or(false);
+    }
+
+    if(json->has_key("language")) {
+        opts->language = json["language"]->to_str().value_or("");
     }
 
     if(json->has_key("camera")) {

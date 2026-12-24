@@ -13,8 +13,16 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+#include "../options.h"
 #include "language_select.h"
 
+
+bool use_language(const std::string& code) {
+    auto bin = smlt::get_app()->shared_assets->find_binary(code + "-arb");
+    if(code.empty() || !bin) return false;
+    smlt::get_app()->activate_language_from_arb_data(bin->data(), bin->data_size_in_bytes());
+    return true;
+}
 
 void LanguageSelectScene::load() {
     initialize_menu();
@@ -31,6 +39,13 @@ void LanguageSelectScene::load() {
                     bin->data(),
                     bin->data_size_in_bytes()
                 );
+
+                /* DC99: saved when the menu opens */
+                auto code = arb_name.substr(0, arb_name.size() - 4);
+                if(get_options()->language != code) {
+                    get_options()->language = code;
+                    get_options()->unsaved = true;
+                }
 
                 scenes->activate("menu");
             } else {

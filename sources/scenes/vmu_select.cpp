@@ -18,6 +18,8 @@
 #include "../behaviours/car.h"
 #include "../options.h"
 
+bool use_language(const std::string& code);   /* language_select.cpp */
+
 void VMUSelect::load_vmu(bool reset_hz) {
 #ifdef __DREAMCAST__
     if(current_selection_ == -1) {
@@ -63,7 +65,8 @@ void VMUSelect::load() {
         MenuAction{'A', _T("CONTINUE"), "Fire1", [&]() {
             if(current_selection_ == -1) return;
             load_vmu(false);
-            scenes->activate("language_select");
+            /* DC99: straight to the menu if the language is known. B there still opens the flags */
+            scenes->activate(use_language(get_options()->language) ? "menu" : "language_select");
         }},
         MenuAction{'B', _T("BACK"), "Fire2", [&]() {
             scenes->activate("title");

@@ -74,6 +74,7 @@ struct Options {
     /* DC99: how close the camera sits, as an index into the list in behaviours/camera.cpp.
      * Changed in the pause menu; written to the VMU later, so the match doesn't stop for it */
     int camera = 0;
+    std::string language;   /* chosen on the flags screen; that screen is skipped once this is known */
     bool unsaved = false;
     void save_if_needed() { if(unsaved) save(); }
 };
