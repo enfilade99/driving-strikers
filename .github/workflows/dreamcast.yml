@@ -35,7 +35,9 @@ jobs:
           git config --global --add safe.directory "$KOS_BASE"
           git status --short | head -20
           for p in "$GITHUB_WORKSPACE"/tools/kos/*.patch; do echo "$p"; git apply --verbose "$p"; done
-          make -j"$(nproc)" > /tmp/kos.log 2>&1 || { tail -40 /tmp/kos.log; exit 1; }
+          for d in kernel addons/libppp; do
+            make -C $d -j"$(nproc)" > /tmp/kos.log 2>&1 || { grep -nE 'rror|\*\*\*' /tmp/kos.log | head -20; tail -20 /tmp/kos.log; exit 1; }
+          done
           ls -l lib/dreamcast/libkallisti.a addons/lib/dreamcast/libppp.a
           # proof that the new code is in the libraries
           sh-elf-nm addons/lib/dreamcast/libppp.a | grep _ppp_tx_lock
