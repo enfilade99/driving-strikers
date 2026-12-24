@@ -1,0 +1,55 @@
+name: Match server (Raspberry Pi)
+
+# Headless Linux build of the game: one process = one online room.
+# Built inside Debian 13 for arm64, the same as the DC99 Pi. SDL and OpenAL are built with everything
+# switched off and linked in, so the Pi needs no extra packages.
+
+on:
+  push:
+    paths: ['sources/**', 'tools/server/**', 'tools/patch_engine_server.py', 'CMakeLists.txt', '.github/workflows/server.yml']
+  workflow_dispatch:
+
+env:
+  SIMULANT_COMMIT: 89c4e95b74cbfda8a16432a313eb133a7adb29dd
+
+jobs:
+  server:
+    runs-on: ubuntu-24.04-arm
+    container: debian:trixie
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq git cmake g++ make pkg-config python3 libgl-dev ca-certificates >/dev/null
+      - uses: actions/checkout@v4
+      - name: Bare SDL and OpenAL
+        run: |
+          git clone -q --depth 1 -b release-2.30.9 https://github.com/libsdl-org/SDL /sdl
+          cmake -S /sdl -B /sdl/b -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_STATIC_PIC=ON -DSDL_TEST=OFF \
+            -DSDL_X11=OFF -DSDL_WAYLAND=OFF -DSDL_KMSDRM=OFF -DSDL_OPENGL=ON -DSDL_OPENGLES=OFF -DSDL_VULKAN=OFF -DSDL_ALSA=OFF -DSDL_PULSEAUDIO=OFF -DSDL_PIPEWIRE=OFF \
+            -DSDL_HIDAPI=OFF -DSDL_LIBSAMPLERATE=OFF -DSDL_UNIX_CONSOLE_BUILD=ON > /dev/null
+          make -C /sdl/b -j4 install > /dev/null
+          git clone -q --depth 1 -b 1.23.1 https://github.com/kcat/openal-soft /oal
+          cmake -S /oal -B /oal/b -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DLIBTYPE=STATIC -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_CXX_FLAGS="-include cstdint" \
+            -DALSOFT_UTILS=OFF -DALSOFT_EXAMPLES=OFF -DALSOFT_BACKEND_WAVE=OFF > /dev/null
+          make -C /oal/b -j4 install > /dev/null
+      - name: Engine
+        run: |
+          git init -q /simulant && cd /simulant
+          git remote add origin https://gitlab.com/simulant/simulant.git
+          git fetch -q --depth 1 origin "$SIMULANT_COMMIT" && git checkout -q FETCH_HEAD
+          git submodule update -q --init --depth 1 deps/bounce
+          sed -i 's/defined(__DREAMAST__)/defined(__DREAMCAST__)/' simulant/threads/thread.h
+          python3 "$GITHUB_WORKSPACE/tools/patch_engine_server.py" /simulant
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSIMULANT_BUILD_SAMPLES=OFF -DSIMULANT_BUILD_TESTS=OFF > /tmp/c.log 2>&1 || { tail -30 /tmp/c.log; exit 1; }
+          make -C build -j4 simulant > /tmp/m.log 2>&1 || { grep -E 'error|undefined' /tmp/m.log | head -20; exit 1; }
+      - name: Game
+        run: |
+          L=libraries/linux-x64-gcc11; mkdir -p $L/lib/release $L/include tools/simulant/cmake_modules
+          cp /simulant/build/simulant/libsimulant.so $L/lib/release/; ln -s /simulant/simulant $L/include/simulant
+          cp /simulant/cmake_modules/*.cmake tools/simulant/cmake_modules/
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DDC99_SERVER=ON -DCMAKE_CXX_FLAGS="-I/simulant" -DCMAKE_C_FLAGS="-I/simulant" > /tmp/c.log 2>&1 || { tail -30 /tmp/c.log; exit 1; }
+          make -C build -j4 > /tmp/m.log 2>&1 || { grep -E 'error|undefined' /tmp/m.log | head -20; exit 1; }
+          mkdir -p out/game out/libs; cp build/driving-strikers out/game/; cp -L /simulant/build/simulant/libsimulant.so.1 out/game/ || cp -L /simulant/build/simulant/libsimulant.so out/game/
+          strip out/game/*; cp tools/server/ds_lobby.py out/
+          LD_LIBRARY_PATH=out/game ldd out/game/driving-strikers
+          ls -l out/game
+      - uses: actions/upload-artifact@v4
+        with: {name: ds-server-arm64, path: out/}

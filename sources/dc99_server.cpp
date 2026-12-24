@@ -130,7 +130,7 @@ public:
         if(!server || (progress_.status != smlt::network::CONNECTION_STATUS_READY && !ready_)) {
             if(progress_.status == smlt::network::CONNECTION_STATUS_DISCONNECTED) {
                 dc99_server_log("FAILED to open the port");
-                smlt::get_app()->stop_running();
+                std::_Exit(1);
             }
             return;
         }
@@ -148,8 +148,7 @@ public:
         if(!players_.empty()) had_players_ = true;
         if(empty_for_ > (had_players_ ? 10.0f : 60.0f)) {
             dc99_server_log("CLOSED empty");
-            smlt::get_app()->stop_running();
-            return;
+            std::_Exit(0);   /* a normal exit would wait for the thread that is reading stdin */
         }
 
         since_sync_ += dt;

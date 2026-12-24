@@ -74,3 +74,10 @@ void Application::await_frame_time() {
     }"""),
     ("#include \"application.h\"", "#include <unistd.h>\n#include \"application.h\""),
 ])
+
+# 4. The sound thread wakes 20 times a second but spins in between: sleep instead
+patch("sound.cpp", [("            thread::yield();\n            continue;", "            usleep(10000);   /* DC99 server */\n            continue;")])
+p = root / "sound.cpp"
+s = p.read_text()
+if "<unistd.h>" not in s:
+    p.write_text("#include <unistd.h>\n" + s)
