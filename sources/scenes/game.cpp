@@ -1363,6 +1363,14 @@ void GameScene::load() {
         fps_monitor_->move_to(0.0f, 0.0f);
         fps_monitor_->set_border_width(0);
 
+        if(is_client()) {
+            net_label_ = overlay_->ui->new_widget_as_label("connection...");
+            net_label_->set_anchor_point(0.0f, 0.0f);
+            net_label_->move_to(8.0f, 14.0f);
+            net_label_->set_padding(4, 4, 2, 2);
+            net_label_->set_background_colour(smlt::Colour(0.0f, 0.0f, 0.0f, 0.75f));
+        }
+
         if(DC99_STAT_LEVEL >= 2) {   /* DC99: readout + profiler only on the second cheat entry */
             fps_label_ = overlay_->ui->new_widget_as_label("-- fps");
             fps_label_->set_anchor_point(0.0f, 1.0f);
@@ -1852,16 +1860,6 @@ void GameScene::update(float dt) {
             fps_label_->set_text(buf);
             snprintf(buf, sizeof(buf), "phys %.1f logic %.1f late %.1f draw %.1f send %.1f  bake %u",
                      dc99_ms[0], dc99_ms[1], dc99_ms[2], dc99_ms[3], dc99_ms[4], dc99_bake_ms);
-            if(is_client()) {   /* DC99: in online matches show the connection instead */
-                int lost = net_.expected > net_.got ? int(100.0f * float(net_.expected - net_.got) / float(net_.expected) + 0.5f) : 0;
-                snprintf(buf, sizeof(buf), "ping %d (worst %d)  lost %d%%  gap %d  buffer %d  dry %u",
-                         int(net_.ping_ms + 0.5f), int(net_.worst_ping_ms + 0.5f), lost, int(net_.worst_gap_ms + 0.5f),
-                         int(playback_delay_ * 1000.0f), (unsigned) snapshot_buffer_.dry);
-                printf("DC99NET %s\n", buf);
-                snapshot_buffer_.dry = 0;
-                net_.worst_ping_ms = net_.worst_gap_ms = 0.0f;
-                net_.expected = net_.got = 0;
-            }
             if(fps_label2_) fps_label2_->set_text(buf);
             fps_window_ = 0.0f; fps_worst_ = 0.0f; fps_frames_ = 0;
 #ifdef __DREAMCAST__
@@ -1911,6 +1909,7 @@ void GameScene::update(float dt) {
 
         /* Interpolate towards the snapshot */
         update_playback_delay(dt);
+        update_net_readout(dt);
         auto st = snapshot_time_ - playback_delay_;
         auto snapshots = snapshot_buffer_.target_snapshots(st);
         if(snapshots.first) {
@@ -2654,6 +2653,21 @@ void GameScene::update_playback_delay(float dt) {
     } else {
         playback_delay_ = std::max(target, playback_delay_ - 0.05f * dt);
     }
+}
+
+/* DC99: once a second, the state of the connection (on screen if the cheat was entered) */
+void GameScene::update_net_readout(float dt) {
+    if((net_.window += dt) < 1.0f) return;
+    int lost = net_.expected > net_.got ? int(100.0f * float(net_.expected - net_.got) / float(net_.expected) + 0.5f) : 0;
+    char buf[96];
+    snprintf(buf, sizeof(buf), "ping %d (worst %d)  lost %d%%  gap %d  buffer %d  dry %u",
+             int(net_.ping_ms + 0.5f), int(net_.worst_ping_ms + 0.5f), lost, int(net_.worst_gap_ms + 0.5f),
+             int(playback_delay_ * 1000.0f), (unsigned) snapshot_buffer_.dry);
+    printf("DC99NET %s\n", buf);
+    if(net_label_) net_label_->set_text(buf);
+    net_.worst_ping_ms = net_.worst_gap_ms = net_.window = 0.0f;
+    net_.expected = net_.got = 0;
+    snapshot_buffer_.dry = 0;
 }
 
 /* DC99: connection numbers for the on-screen readout */

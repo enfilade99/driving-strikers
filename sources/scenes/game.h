@@ -423,8 +423,10 @@ private:
         uint32_t last_packet = 0;
         uint32_t expected = 0, got = 0;
         uint16_t last_ack = 0;
-        float ping_ms = 0, worst_ping_ms = 0, worst_gap_ms = 0;
+        float window = 0, ping_ms = 0, worst_ping_ms = 0, worst_gap_ms = 0;
     } net_;
+    void update_net_readout(float dt);
+    smlt::ui::Label* net_label_ = nullptr;
     void note_snapshot_arrival(const netmsg::SnapshotMessage& msg);
 
     smlt::sig::connection client_disconnected_conn_;
