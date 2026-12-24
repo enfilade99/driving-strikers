@@ -37,6 +37,9 @@ void dc99_expect_done_in(int seconds) {
     DUE = seconds ? timer_ms_gettime64() + seconds * 1000 : 0;
 }
 
+/* The console's own font, copied at the start: after a crash nothing can be asked for any more */
+static uint8_t GLYPHS[95][36];
+
 /* Draws straight into the picture the TV is showing right now, below the top edge */
 static int LINE = 0;
 static void line(const char* fmt, ...) {
@@ -51,11 +54,16 @@ static void line(const char* fmt, ...) {
     if(LINE > 16) return;
     const uint32_t shown = *(volatile uint32_t*) 0xa05f8050 & 0x7fffff;
     uint16_t* at = (uint16_t*) (0xa5000000 + shown) + (24 + 26 * LINE++) * 640 + 20;
-    char padded[52];
-    snprintf(padded, sizeof(padded), "%-50s", text);
-    bfont_set_foreground_color(0xffff);
-    bfont_set_background_color(0x0010);
-    bfont_draw_str(at, 640, true, padded);
+    for(int i = 0; i < 50; ++i, at += 12) {
+        const bool more = i < (int) strlen(text);
+        const uint8_t* g = GLYPHS[more && text[i] > 32 && text[i] < 127 ? text[i] - 32 : 0];
+        for(int y = 0; y < 24; ++y) {
+            /* two rows of 12 pixels in three bytes */
+            const uint8_t* r = g + (y / 2) * 3;
+            const int bits = (y & 1) ? ((r[1] & 15) << 8) | r[2] : (r[0] << 4) | (r[1] >> 4);
+            for(int x = 0; x < 12; ++x) at[y * 640 + x] = (bits & (0x800 >> x)) ? 0xffff : 0x0010;
+        }
+    }
 }
 
 static void head(const char* why) {
@@ -164,6 +172,7 @@ void dc99_run_tests() {
 }
 
 void dc99_debug_start() {
+    for(int i = 1; i < 95; ++i) memcpy(GLYPHS[i], bfont_find_char(32 + i), 36);
     irq_set_handler(EXC_UNHANDLED_EXC, on_crash, nullptr);
     kthread_attr_t attr = {};
     attr.create_detached = true;
