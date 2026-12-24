@@ -60,7 +60,8 @@ static void line(const char* fmt, ...) {
 
 static void head(const char* why) {
     LINE = 0;
-    struct mallinfo mi = mallinfo();
+    struct mallinfo mi = {};
+    if(!irq_inside_int()) mi = mallinfo();     /* it takes a lock */
     line("DC99: %s", why);
     line("build %s  frame %lu  %lus", DC99_BUILD, dc99_frame_counter, (unsigned long) (timer_ms_gettime64() / 1000));
     line("doing: %s", DOING);
@@ -74,7 +75,7 @@ static void callers(uint32_t sp, int most) {
     char text[64] = "<";
     int n = 0;
     sp &= ~3u;
-    if(sp < 0x8c010000 || sp > 0x8cfff000) return;
+    if(sp < 0x8c010000 || sp > 0x8cfffff0) return;
     for(uint32_t p = sp; p < sp + 2400 && p < 0x8cfffffc && n < most; p += 4) {
         const uint32_t v = *(uint32_t*) p;
         if(v <= 0x8c010000 || v >= (uint32_t) &etext || (v & 1)) continue;
@@ -145,7 +146,8 @@ void dc99_run_tests() {
 
     if(what == "crash") {
         thd_sleep(1000);
-        asm volatile(".word 0xfffd");
+        trapa_set_handler(77, on_crash, nullptr);
+        asm volatile("trapa #77");
     } else if(what == "freeze") {
         for(;;) thd_sleep(100);
     } else if(what == "net") {
