@@ -4,9 +4,71 @@
 #include <ppp/ppp.h>
 #endif
 
+#ifdef __DREAMCAST__
+#include <atomic>
+#include <kos/net.h>
+#include <kos/thread.h>
+extern "C" void eth_init(void);
+
+bool has_lan_adapter() {
+    static int found = -1;
+    if(found < 0) {
+        found = 0;
+        eth_init();     /* makes the drivers known, nothing more */
+        netif_t* dev;
+        LIST_FOREACH(dev, &net_if_list, if_list) {
+            if(strcmp(dev->name, "ppp") != 0 && dev->if_detect(dev) >= 0) {
+                found = 1;
+                break;
+            }
+        }
+    }
+    return found;
+}
+
+/* KOS waits up to a minute for an address, so that happens on a thread of its own */
+static std::atomic<bool> ASKING = {false};
+
+static void* ask_for_address(void*) {
+    static bool started = false;
+    if(!started) {
+        started = true;
+        net_init(0);
+    } else {
+        net_dhcp_request(0);
+    }
+    ASKING = false;
+    return nullptr;
+}
+
+static bool lan_ready() {
+    return net_default_dev && net_default_dev->ip_addr[0];
+}
+
+bool start_lan() {
+    if(!has_lan_adapter()) return false;
+    if(lan_ready() && !ASKING) return true;
+
+    if(!ASKING) {
+        ASKING = true;
+        if(!thd_create(true, ask_for_address, nullptr)) {
+            ASKING = false;
+            return false;
+        }
+    }
+
+    const auto give_up = smlt::TimeKeeper::now_in_us() + 20 * 1000000ull;
+    while(ASKING && smlt::TimeKeeper::now_in_us() < give_up) smlt::cr_yield_for(smlt::Seconds(0.05f));
+    return !ASKING && lan_ready();
+}
+#else
+bool has_lan_adapter() { return true; }
+bool start_lan() { return true; }
+#endif
+
 bool has_network_device() {
 #ifdef __DREAMCAST__
-    if(net_default_dev && net_default_dev->ip_addr[0]) return true;
+    if(has_lan_adapter()) return true;
 
     /* DC99: looking for the modem resets it, which takes a while. Once is enough */
     static int has_modem = -1;
@@ -19,8 +81,7 @@ bool has_network_device() {
 
 bool network_device_needs_connection_to_work() {
 #ifdef __DREAMCAST__
-    /* This is a modem if there's no default device or the name is modem */
-    return has_network_device() && (!net_default_dev || strcmp(net_default_dev->name, "ppp") == 0);
+    return !has_lan_adapter() && has_network_device();
 #else
     return false;
 #endif
@@ -28,13 +89,8 @@ bool network_device_needs_connection_to_work() {
 
 bool network_device_is_connected() {
 #ifdef __DREAMCAST__
-    if(!net_default_dev) {
-        return false;
-    } else if(net_default_dev && strcmp(net_default_dev->name, "ppp") == 0) {
-        return modem_is_connected();   /* DC99: logging in right after this is the real test */
-    } else {
-        return smlt::network::internet_available();
-    }
+    if(has_lan_adapter()) return lan_ready();
+    return net_default_dev && modem_is_connected();   /* DC99: logging in right after this is the real test */
 #else
     return true;
 #endif
@@ -43,7 +99,7 @@ bool network_device_is_connected() {
 
 bool network_device_disconnect() {
 #ifdef __DREAMCAST__
-    ppp_shutdown();
+    if(!has_lan_adapter()) ppp_shutdown();
 #endif
     return true;
 }

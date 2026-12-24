@@ -13,6 +13,7 @@ void dc99_expect_done_in(int) {}
 #include <cstdarg>
 #include <simulant/simulant.h>
 #include "networking/dc99_online.h"
+#include "scenes/base/netconnect.h"
 #include <kos.h>
 #include <dc/biosfont.h>
 #include "version.h"
@@ -142,6 +143,7 @@ void dc99_run_tests() {
         for(;;) thd_sleep(100);
     } else if(what == "net") {
         smlt::cr_async([]() {
+            start_lan();
             int bad = 0;
             for(int i = 1; i <= 2000; ++i) {
                 if(!find_server()) ++bad;

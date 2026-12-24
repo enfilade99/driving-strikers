@@ -18,6 +18,8 @@
 #include "../networking/http/client.h"
 #include "../behaviours/car.h"
 #include "game_lobby.h"
+#include "base/netconnect.h"
+#include "../networking/dc99_online.h"
 #include <simulant/utils/json.h>
 #include "../options.h"
 #include "../constants.h"
@@ -63,6 +65,14 @@ bool AuthScene::refresh_auth_token() {
 
 
 AuthScene::AuthCodeStatus AuthScene::generate_auth_code() {
+#ifdef __DREAMCAST__
+    if(!network_device_needs_connection_to_work()) {
+        problem_ = "No network found.\nIs the cable plugged in?";
+        if(!start_lan()) return AUTH_CODE_STATUS_FAILED;
+    }
+    problem_ = "Couldn't reach DC99 Online.\nPlease try again in a moment.";
+    if(!find_server()) return AUTH_CODE_STATUS_FAILED;
+#endif
     return refresh_auth_token() ? AUTH_CODE_STATUS_READY : AUTH_CODE_STATUS_FAILED;
 }
 
@@ -136,7 +146,7 @@ void AuthScene::update(float dt) {
             MEMORY_CHECKPOINT();
             /* Something went wrong! */
             message_box(
-                "Couldn't reach DC99 Online.\nPlease try again in a moment.",
+                problem_,
                 "DC99 Online"
             ).then([&](MessageBoxResult) {
                 // Make sure we hang up before returning to the menu

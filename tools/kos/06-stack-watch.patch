@@ -1,21 +1,11 @@
 diff --git a/kernel/thread/thread.c b/kernel/thread/thread.c
-index f622651f..328477b5 100644
+index f622651f..d2c835c1 100644
 --- a/kernel/thread/thread.c
 +++ b/kernel/thread/thread.c
-@@ -443,6 +443,9 @@ kthread_t *thd_create_ex(const kthread_attr_t *restrict attr,
-                     return NULL;
-                 }
+@@ -388,6 +388,25 @@ int thd_remove_from_runnable(kthread_t *thd) {
+     return 0;
+ }
  
-+                for(uint32_t i = 0; i < real_attr.stack_size / 4; ++i)
-+                    ((uint32_t *)nt->stack)[i] = DC99_FILL;
-+
-                 /* Since we allocated the stack, we own the stack! */
-                 nt->flags |= THD_OWNS_STACK;
-             }
-@@ -526,6 +529,25 @@ kthread_t *thd_create(bool detach, void *(*routine)(void *), void *param) {
- 
- /* Given a thread id, this function removes the thread from
-    the execution chain. */
 +/* DC99: new stacks are filled with a pattern, and the least that any thread had
 +   left when it finished is kept for the debug screen. */
 +#define DC99_FILL 0xdc99dc99
@@ -35,9 +25,19 @@ index f622651f..328477b5 100644
 +    }
 +}
 +
- int thd_destroy(kthread_t *thd) {
-     kthread_tls_kv_t *i, *i2;
+ /* New thread function; given a routine address, it will create a
+    new thread with the given attributes. When the routine returns,
+    the thread will exit. Returns the new thread struct.
+@@ -443,6 +462,9 @@ kthread_t *thd_create_ex(const kthread_attr_t *restrict attr,
+                     return NULL;
+                 }
  
++                for(uint32_t i = 0; i < real_attr.stack_size / 4; ++i)
++                    ((uint32_t *)nt->stack)[i] = DC99_FILL;
++
+                 /* Since we allocated the stack, we own the stack! */
+                 nt->flags |= THD_OWNS_STACK;
+             }
 @@ -563,8 +585,10 @@ int thd_destroy(kthread_t *thd) {
      }
  

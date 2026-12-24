@@ -41,6 +41,8 @@ public:
     void unload() override;
 
 private:
+    const char* problem_ = "";    /* DC99: shown when it didn't work */
+
     enum AuthCodeStatus {
         AUTH_CODE_STATUS_READY,
         AUTH_CODE_STATUS_FAILED

@@ -18,7 +18,9 @@
 #include <kos.h>
 #include <arch/gdb.h>
 
-KOS_INIT_FLAGS(INIT_DEFAULT | INIT_NET);  // DC99: new KOS no longer starts networking by default
+/* DC99: no INIT_NET. That makes KOS look for a network before the game starts, up to a minute of black
+ * screen without a cable. The network starts when somebody picks ONLINE: start_lan() in netconnect.cpp */
+KOS_INIT_FLAGS(INIT_DEFAULT);
 
 /* ---- DC99 sampling profiler -------------------------------------------
  * A high-priority thread wakes ~1000x a second and notes which function each

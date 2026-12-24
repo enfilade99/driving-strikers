@@ -54,6 +54,11 @@ protected:
 
 
 bool has_network_device();
+
+/* DC99: a broadband/LAN/W5500 adapter, as opposed to the modem. Looks once, then remembers */
+bool has_lan_adapter();
+/* Gets it an address, waiting (yielding) up to 20 seconds. Call from a coroutine */
+bool start_lan();
 bool network_device_needs_connection_to_work();
 bool network_device_is_connected();
 bool network_device_disconnect();
