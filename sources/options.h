@@ -65,7 +65,7 @@ struct Options {
     smlt::optional<std::string> save_file_path() const;
 
     std::string protocol() const {
-        return (use_https) ? "https" : "http";
+        return "http";   /* DC99: the lobby is plain HTTP; nothing secret goes over it and it is much faster on a modem */
     }
 
     int difficulty = 0;
