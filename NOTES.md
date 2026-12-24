@@ -127,3 +127,28 @@ for the screen). Started at 15-18.
   home 0.3 units, 140 ms ping 0.4, 240 ms ping with 6% loss about 1.
 - Readout is now: ping (worst), lost, gap, lead (ms our picture is ahead of the last server update), off (worst car/ball difference that second).
 - Message format changed: console and Pi must be updated together (protocol 0xDC990002).
+
+### Dec 24, afternoon: the "everything" build (branch extras)
+Everything in the online build plus the below. Same message format, so one Pi server works with both builds. Emulator only so far.
+- Boot: DC99 PRESENTS, then the original logos. 16 s -> about 8 s, Start or A skips. The BBA connects during the logos; the
+  title shows DC99 ONLINE (and how many are playing) once the server answers. The modem never dials by itself.
+- server.txt can list several addresses, one per line; the first that answers is used (sources/networking/dc99_online.cpp).
+- Connecting can't freeze the console any more (it could for 30 s when a server didn't answer).
+- Modem: no fixed waits, about 6 s to get online; stays connected in the main menu, hangs up when an offline match starts.
+- Slow lines: when ping shows a queue building up, both sides send half as much until it's gone (GameScene::watch_line).
+  Simulated 20 kbit/s line: ping 790 -> 243 ms, typical own-car difference 2.8 -> 0.8.
+- Voices: sources/voice.cpp, loaded from the disc when needed. Title, teams, stadiums, match start, and "Congratulations" for a win.
+- VMU: score (your side underlined), clock, boost bar (striped while boosting). sources/scenes/vmu_screen.cpp
+- VMU saves could not be read back in any earlier DC99 build (newer KOS hides the file header; O_META fixes it). Retail had a
+  broken line in the save file too (missing comma).
+- Camera: X while paused steps 80 / 70 / 60 / 50 / 100 (retail) / 90 %, shown on screen, saved on the VMU. Still to be picked.
+- Language is saved; the flags screen is skipped once known (B in the main menu opens it).
+- LOADING shows when leaving a match. The clock shows the match length before kick-off instead of 00:00.
+- Lobby: empty list says so, "all rooms are busy", logging in again keeps your name, rooms stay open while somebody is joining.
+  http://PI:8099/ds/status = who is playing and the last 20 results as JSON, for dc99.net.
+- Stress test (tools: scratch soak script): 549 player sessions, 153 cut off without warning, 97,000 junk packets, 600 broken
+  web requests: no crash, no leftover rooms, largest room 31 MB.
+- Windows patcher: tools/patcher, built by the Dreamcast workflow (artifact windows-patcher). Drop a CDI on it. A folder "extras"
+  next to it, laid out like the disc, adds or replaces files. Uses the public address, so it needs the router ports open first.
+- .dcp: not possible, Universal Dreamcast Patcher 2 only patches GDI/CUE/CHD, and this game is a CDI.
+- Before release: remove the debug readouts, pick the camera, open router ports (TCP 8099, UDP 30100-30103).
