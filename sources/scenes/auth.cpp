@@ -46,7 +46,7 @@ bool AuthScene::refresh_auth_token() {
         _F("{0}://{1}/ds/login").format(opts->protocol(), opts->domain),
         smlt::http::QueryParams(),
         std::string("{\"name\": \"") + smlt::network::json_escape(opts->player_name.encode()) + "\"}",
-        smlt::http::Headers{{"Content-Type", "application/json"}},
+        smlt::http::Headers{{"Content-Type", "application/json"}, {"X-Reality-Jump-Token", opts->auth_token}},   /* keeps our name if we were on before */
         smlt::http::RequestSettings()
     );
 

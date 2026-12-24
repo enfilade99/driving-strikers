@@ -22,7 +22,8 @@ DEFAULTS = {
 }
 cfg = dict(DEFAULTS)
 lock = threading.RLock()
-logins = collections.OrderedDict()      # token -> name
+logins = collections.OrderedDict()      # token -> name, most recently seen last
+seen = {}                               # token -> when
 rooms = {}                              # id -> Room
 hits = collections.defaultdict(collections.deque)
 recent = collections.deque(maxlen=20)    # latest results, newest first
@@ -140,18 +141,21 @@ def clean_name(raw):
     return name or "Player"
 
 
-def login(raw):
+def login(raw, old_token=""):
+    """A name nobody else is using right now. Coming back with your old pass keeps your name."""
     with lock:
-        name = base = clean_name(raw)
-        taken = set(logins.values())
-        n = 2
+        now = time.time()
+        base = clean_name(raw)
+        token = old_token if old_token in logins else secrets.token_hex(12)
+        taken = {name for t, name in logins.items() if t != token and now - seen.get(t, 0) < 900}
+        name, n = base, 2
         while name in taken and n < 100:
             name = f"{base[:13]} {n}"
             n += 1
-        token = secrets.token_hex(12)
-        logins[token] = name
+        logins[token], seen[token] = name, now
+        logins.move_to_end(token)
         while len(logins) > 500:
-            logins.popitem(last=False)
+            seen.pop(logins.popitem(last=False)[0], None)
     return {"token": token, "name": name}
 
 
@@ -179,6 +183,7 @@ class Handler(BaseHTTPRequestHandler):
         with lock:
             if token in logins:
                 logins.move_to_end(token)
+                seen[token] = time.time()
             return logins.get(token)
 
     def body(self):
@@ -230,7 +235,7 @@ class Handler(BaseHTTPRequestHandler):
         data = self.body()
         path = self.path.partition("?")[0].rstrip("/")
         if path == "/ds/login":
-            who = login(data.get("name", ""))
+            who = login(data.get("name", ""), (self.headers.get("X-Reality-Jump-Token") or "").strip())
             log("login", who["name"], self.client_address[0])
             return self.reply(200, who)
 
