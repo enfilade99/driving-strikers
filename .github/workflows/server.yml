@@ -48,8 +48,23 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DDC99_SERVER=ON -DCMAKE_CXX_FLAGS="-I/simulant" -DCMAKE_C_FLAGS="-I/simulant" > /tmp/c.log 2>&1 || { tail -30 /tmp/c.log; exit 1; }
           make -C build -j4 > /tmp/m.log 2>&1 || { grep -E 'error|undefined' /tmp/m.log | head -20; exit 1; }
           mkdir -p out/game out/libs; cp build/driving-strikers out/game/; cp -L /simulant/build/simulant/libsimulant.so.1 out/game/ || cp -L /simulant/build/simulant/libsimulant.so out/game/
-          strip out/game/*; cp tools/server/ds_lobby.py out/
+          strip out/game/*; cp tools/server/ds_lobby.py tools/server/install.sh tools/server/uninstall.sh out/
           LD_LIBRARY_PATH=out/game ldd out/game/driving-strikers
           ls -l out/game
+          rm -rf out/libs
+      - name: Does it run? (open a room and get a pass, no game assets needed)
+        run: |
+          mkdir -p /tmp/s && cp -r out/. /tmp/s/ && mkdir -p /tmp/s/game/assets && cp -r disc/assets/dc99 /tmp/s/game/assets/ && cd /tmp/s
+          echo '{"public_host": "127.0.0.1", "results": "/tmp/s/results.jsonl"}' > c.json
+          python3 -u ds_lobby.py c.json > log.txt 2>&1 & sleep 2
+          python3 - <<'P'
+          import json, urllib.request as u
+          def post(path, tok="", body=b"{}"):
+              return u.urlopen(u.Request("http://127.0.0.1:8099" + path, body, {"X-Reality-Jump-Token": tok}), timeout=30).read()
+          t = json.loads(post("/ds/login", body=b'{"name": "ci"}'))["token"]
+          r = json.loads(post("/ds/rooms", t))["id"]
+          print("room", r, "pass is", len(post(f"/ds/rooms/{r}/join", t)), "bytes")
+          P
+          cat /tmp/s/log.txt
       - uses: actions/upload-artifact@v4
         with: {name: ds-server-arm64, path: out/}

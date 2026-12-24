@@ -38,7 +38,7 @@ class Room:
         self.players, self.state = 0, "LOBBY"
         self.ready = threading.Event()
         self.tokens, self.token_ready = {}, threading.Condition()
-        env = dict(os.environ, HOME=os.path.abspath(cfg["game_dir"]))
+        env = dict(os.environ, HOME=os.path.dirname(os.path.abspath(cfg["results"])))
         env["LD_LIBRARY_PATH"] = os.path.abspath(cfg["game_dir"])
         self.proc = subprocess.Popen(
             [os.path.abspath(os.path.join(cfg["game_dir"], "driving-strikers")), "--dc99-port", str(port)],
