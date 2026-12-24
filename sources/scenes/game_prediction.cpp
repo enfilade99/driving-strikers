@@ -160,8 +160,8 @@ void GameScene::reconcile(const netmsg::SnapshotMessage& msg) {
     }
 
     /* How long ago, for us, was the moment this snapshot shows? */
-    const float ago = float(int16_t(uint16_t(tick_ - 1) - msg.tick)) - tick_offset_;
-    if(!have_last || ago < 0.0f || ago + step > Predicted::PAST - 3) return;
+    const float ago = std::max(0.0f, float(int16_t(uint16_t(tick_ - 1) - msg.tick)) - tick_offset_);
+    if(!have_last || ago + step > Predicted::PAST - 3) return;
 
     const float lead = ago / 60.0f;
     lead_ms_ = lead * 1000.0f;
