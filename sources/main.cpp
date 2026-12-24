@@ -191,6 +191,7 @@ PSP_HEAP_THRESHOLD_SIZE_KB(1024);
 #include "scenes/game_lobby.h"
 #include "scenes/join_game.h"
 #include "scenes/session_list.h"
+#include "scenes/rankings.h"
 #endif
 
 #include "scenes/base/game_config_holder.h"
@@ -467,6 +468,7 @@ public:
         scenes->register_scene<GameLobbyScene>("game_lobby");
         scenes->register_scene<JoinGameScene>("join_game");
         scenes->register_scene<SessionListScene>("session_list");
+        scenes->register_scene<RankingsScene>("rankings");
 #endif
 
         S_DEBUG("Scenes registered");

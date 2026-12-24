@@ -7,7 +7,7 @@ and gone when the room is empty. Only the Python standard library is used.
 
 usage: ds_lobby.py CONFIG.json
 """
-import collections, ipaddress, json, os, re, secrets, socket, subprocess, sys, threading, time
+import collections, html, ipaddress, json, os, re, secrets, socket, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 DEFAULTS = {
@@ -28,6 +28,53 @@ rooms = {}                              # id -> Room
 hits = collections.defaultdict(collections.deque)
 recent = collections.deque(maxlen=20)    # latest results, newest first
 next_id = int(time.time()) % 100000
+table = {}                              # name -> [played, won, drawn, lost, goals for, against]
+
+
+def count_result(rec):
+    """Only matches with people on both sides count, or anyone could climb the table alone against the computer."""
+    try:
+        home, away = (int(n) for n in rec["score"].split("-"))
+        sides = {side: [p[2:] for p in rec["players"] if p.startswith(side)] for side in ("H:", "A:")}
+    except (KeyError, ValueError, TypeError, AttributeError):
+        return
+    if not sides["H:"] or not sides["A:"]:
+        return
+    for names, mine, theirs in ((sides["H:"], home, away), (sides["A:"], away, home)):
+        for name in names:
+            row = table.setdefault(name, [0] * 6)
+            row[0] += 1
+            row[1 if mine > theirs else 2 if mine == theirs else 3] += 1
+            row[4] += mine
+            row[5] += theirs
+
+
+def standings():
+    """Points like a league (win 3, draw 1), then goal difference, then goals."""
+    rows = [{"name": n, "p": r[0], "w": r[1], "d": r[2], "l": r[3], "gf": r[4], "ga": r[5], "pts": 3 * r[1] + r[2]}
+            for n, r in table.items()]
+    rows.sort(key=lambda r: (-r["pts"], r["ga"] - r["gf"], -r["gf"], r["name"].lower()))
+    for i, r in enumerate(rows):
+        r["pos"] = i + 1
+    return rows
+
+
+def web_page():
+    """The same for a web browser, plain enough for the Dreamcast's own."""
+    e = lambda t: html.escape(str(t))
+    with lock:
+        live = [r for r in rooms.values() if r.players]
+        rows, latest = standings()[:20], list(recent)[:10]
+        now = "".join(f"<li>{e(r.host)}: {r.players} of 4 players, {'in the lobby' if r.state == 'LOBBY' else 'playing'}</li>" for r in live)
+    body = "".join(f"<tr><td>{r['pos']}<td>{e(r['name'])}<td>{r['p']}<td>{r['w']}<td>{r['d']}<td>{r['l']}"
+                   f"<td>{r['gf']}-{r['ga']}<td><b>{r['pts']}</b>" for r in rows)
+    side = lambda m, s: e(" + ".join(p[2:] for p in m["players"] if p[0] == s) or "CPU")
+    past = "".join(f"<li>{side(m, 'H')} <b>{e(m['score'])}</b> {side(m, 'A')}</li>" for m in latest)
+    return ("<html><head><title>Driving Strikers - DC99 Online</title></head><body bgcolor=#000039 text=#ffffff>"
+            "<h2>Driving Strikers - DC99 Online</h2>"
+            f"<h3>Playing now</h3><ul>{now or '<li>Nobody right now</li>'}</ul>"
+            f"<h3>Rankings</h3><table border=1 cellpadding=3><tr><th>#<th>Player<th>P<th>W<th>D<th>L<th>Goals<th>Pts{body}</table>"
+            f"<h3>Latest results</h3><ul>{past or '<li>None yet</li>'}</ul></body></html>").encode()
 
 
 def log(*a):
@@ -73,6 +120,7 @@ class Room:
                 with lock, open(cfg["results"], "a") as f:
                     f.write(json.dumps(rec) + "\n")
                     recent.appendleft(rec)
+                    count_result(rec)
             else:
                 log("room", self.id, word, rest)
         self.proc.wait()
@@ -220,6 +268,18 @@ class Handler(BaseHTTPRequestHandler):
                         for r in rooms.values() if r.players]
                 latest = list(recent)
             self.reply(200, {"players": sum(r["players"] for r in live), "rooms": live, "recent": latest})
+        elif path == "/ds/table":
+            # Top of the table, plus the player asking if they are further down
+            me = self.who()
+            with lock:
+                rows = standings()
+            top = rows[:8]
+            mine = next((r for r in rows if r["name"] == me), None)
+            if mine and mine["pos"] > 8:
+                top = rows[:7] + [mine]
+            self.reply(200, {"rows": top, "you": me or "", "total": len(rows)})
+        elif path in ("", "/ds", "/ds/web"):
+            self.reply(200, web_page(), "text/html; charset=utf-8")
         elif path == "/ds/rooms":
             with lock:
                 live = [{"id": r.id, "host_name": r.host, "player_count": r.players, "status":
@@ -265,8 +325,14 @@ def main():
         cfg.update(json.load(open(sys.argv[1])))
     try:
         with open(cfg["results"]) as f:
-            recent.extendleft(json.loads(line) for line in collections.deque(f, 20))
-    except (OSError, ValueError):
+            for line in f:
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue            # half a line, e.g. after a power cut
+                recent.appendleft(rec)
+                count_result(rec)
+    except OSError:
         pass
     ThreadingHTTPServer.daemon_threads = True
     srv = ThreadingHTTPServer(("0.0.0.0", cfg["http_port"]), Handler)

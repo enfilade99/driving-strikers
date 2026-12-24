@@ -184,6 +184,9 @@ void SessionListScene::load() {
     set_menu_actions({
         MenuAction{'L', "<", "LTrigger", [&]() {}},
         MenuAction{'R', ">", "RTrigger", [&]() {}},
+        MenuAction{'X', _T("RANKINGS"), "X", [&](){
+            if(!is_joining_session()) transition_activate("rankings");
+        }},
         MenuAction{'Y', _T("HOST"), "Y", [&](){
             host_room();
         }},

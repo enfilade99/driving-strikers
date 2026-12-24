@@ -60,6 +60,7 @@ void TitleScene::load() {
 void TitleScene::activate() {
     dc99_expect_done_in(0);
     dc99_doing("title");
+    printf("DC99AT title\n");
     dc99_run_tests();
     initialize_music("", true, false, true);  /* Force the music to play on the title */
 
