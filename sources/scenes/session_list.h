@@ -45,6 +45,8 @@ private:
     bool has_prev_ = false;
 
     smlt::ui::Label* message_ = nullptr;
+    smlt::ui::Label* nobody_ = nullptr;   /* DC99: shown while the list is empty */
+    bool rooms_full_ = false;
     smlt::ui::Label* title_ = nullptr;
     smlt::ui::Frame* game_frame_ = nullptr;
     smlt::ui::Label* connection_warning_ = nullptr;

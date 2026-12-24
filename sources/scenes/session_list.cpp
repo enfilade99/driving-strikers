@@ -84,6 +84,7 @@ int64_t SessionListScene::create_room() {
     );
     if(resp.second != smlt::http::HTTP_NO_ERROR || resp.first.status_code != 200) {
         S_ERROR("Couldn't create a room: {0}/{1}", resp.second, resp.first.status_code);
+        rooms_full_ = resp.second == smlt::http::HTTP_NO_ERROR && resp.first.status_code == 503;
         return -1;
     }
     return smlt::json_parse(resp.first.content)["id"]->to_int().value_or(-1);
@@ -101,7 +102,8 @@ void SessionListScene::host_room() {
             auto token = fetch_connect_token(id);
             if(token) return token.value();
         }
-        message_box(_T("Failed to create an online session"), "", MESSAGE_BOX_TYPE_OK);
+        message_box(rooms_full_ ? _T("All the rooms are busy.\nJoin one, or try again soon.") : _T("Failed to create an online session"), "", MESSAGE_BOX_TYPE_OK);
+        rooms_full_ = false;
         return "";
     });
 }
@@ -408,6 +410,16 @@ void SessionListScene::fetch_game_list() {
 
         show_button('R', has_next_);
         show_button('L', has_prev_);
+
+        const bool empty = game_frame_->packed_children().size() <= 1;
+        show_button('A', !empty);
+        if(!nobody_) {
+            nobody_ = overlay_->ui->new_widget_as_label(_T("No games right now. Press Y to host one!"));
+            nobody_->set_font("Kanit", 30 * ui_scale(), smlt::FONT_WEIGHT_BOLD);
+            nobody_->set_anchor_point(0.5f, 0.5f);
+            nobody_->move_to(window->width() / 2, window->height() / 2);
+        }
+        nobody_->set_visible(empty);
 
         return true;
     });
