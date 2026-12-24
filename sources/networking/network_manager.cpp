@@ -14,6 +14,9 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 
+#include <atomic>
+#include <functional>
+#include <memory>
 #include <simulant/logging.h>
 #include <simulant/application.h>
 
@@ -58,6 +61,39 @@ static std::string sanitize_phone_number(const std::string& phone_number) {
         }
     }
     return result;
+}
+
+/* DC99: dialling and logging in block whoever calls them, the login without any time limit. On a thread
+ * of their own the game keeps running, and a line that never answers can be given up on */
+struct Aside {
+    std::function<int ()> func;
+    std::atomic<bool> done = {false};
+    int result = -1;
+};
+
+static void* run_aside(void* arg) {
+    std::unique_ptr<std::shared_ptr<Aside>> job((std::shared_ptr<Aside>*) arg);
+    (*job)->result = (*job)->func();
+    (*job)->done = true;
+    return nullptr;
+}
+
+/* Returns what func returned, or -99 if it took too long (it is then left behind) */
+static int aside(int seconds, std::function<int ()> func) {
+    auto job = std::make_shared<Aside>();
+    job->func = func;
+    auto arg = new std::shared_ptr<Aside>(job);
+    if(!thd_create(true, run_aside, arg)) {
+        delete arg;
+        return -98;
+    }
+    const auto give_up = smlt::TimeKeeper::now_in_us() + seconds * 1000000ull;
+    while(!job->done) {
+        if(smlt::TimeKeeper::now_in_us() > give_up) return -99;
+        smlt::cr_yield();
+        if(!smlt::cort::within_coroutine()) smlt::thread::sleep(5);
+    }
+    return job->result;
 }
 
 static bool connect_via_modem(ConnectionProgress* progress=nullptr) {
@@ -141,7 +177,8 @@ static bool connect_via_modem(ConnectionProgress* progress=nullptr) {
     }
 
     phone_number = sanitize_phone_number(phone_number);
-    ret = ppp_modem_init(phone_number.c_str(), 1, NULL);
+    auto speed = std::make_shared<int>(0);
+    ret = aside(75, [=]() { return ppp_modem_init(phone_number.c_str(), 1, speed.get()); });
     if(ret != 0) {
         S_ERROR("Failed to initialize the modem");
         if(progress) {
@@ -181,14 +218,23 @@ static bool connect_via_modem(ConnectionProgress* progress=nullptr) {
 
     smlt::cr_yield();
 
-    if(ppp_connect() < 0) {
+    if(progress && *speed) {
+        progress->message = _F("Connected at {0} bps, logging in").format(*speed);
+    }
+
+    if(aside(30, []() { return ppp_connect(); }) < 0) {
         S_ERROR("Failed to connect");
+        modem_shutdown();   /* hang up, or the next try finds the line busy */
+        if(progress) {
+            progress->message = _T("The other side didn't answer the login");
+            smlt::cr_yield_for(smlt::Seconds(0.1f));
+        }
         return false;
     }
 
     /* DC99: with no BBA the network layer never started at power-on (current KallistiOS gives up
      * when it finds no adapter), so start it now that the modem has an address */
-    if(net_init(0) < 0) {
+    if(aside(30, []() { return net_init(0); }) < 0) {
         S_ERROR("The network stack did not start on the modem link");
         return false;
     }
