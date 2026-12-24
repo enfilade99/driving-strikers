@@ -141,7 +141,7 @@ jobs:
         run: |
           pip install pyinstaller
           pyinstaller --onefile --windowed --name "Driving Strikers DC99 Patcher" \
-            --paths tools --add-data "$PWD/art/1ST_READ.BIN;." --add-data "$PWD/art/disc;disc" \
+            --paths tools --add-data "$(cygpath -m "$PWD")/art/1ST_READ.BIN;." --add-data "$(cygpath -m "$PWD")/art/disc;disc" \
             tools/patcher/dc99_patcher.py
           "./dist/Driving Strikers DC99 Patcher.exe" --check
           ls -l dist

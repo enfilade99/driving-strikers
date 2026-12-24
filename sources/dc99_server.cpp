@@ -32,6 +32,8 @@ void dc99_server_log(const std::string& line) {
 #ifdef DC99_SERVER
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -54,6 +56,12 @@ void dc99_server_log(const std::string& line) {
 
 static uint8_t PRIVATE_KEY[NETCODE_KEY_BYTES];
 static int PORT = 30100;
+
+/* When the newest pass was handed out: somebody is on their way, so don't close the room on them */
+static std::atomic<int64_t> LAST_PASS = {0};
+static int64_t seconds_now() {
+    return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 static std::string printable(std::string s) {
     for(auto& c: s) if((unsigned char) c < 32) c = ' ';
@@ -84,6 +92,7 @@ static void token_thread() {
         } else {
             out += "FAILED";
         }
+        LAST_PASS = seconds_now();
         dc99_server_log(out);
     }
     /* The lobby program has gone: don't linger */
@@ -147,7 +156,7 @@ public:
         /* Nobody here: give a new room a minute, and an abandoned one a few seconds */
         empty_for_ = players_.empty() ? empty_for_ + dt : 0.0f;
         if(!players_.empty()) had_players_ = true;
-        if(empty_for_ > (had_players_ ? 10.0f : 60.0f)) {
+        if(empty_for_ > (had_players_ ? 10.0f : 60.0f) && seconds_now() - LAST_PASS > 30) {
             dc99_server_log("CLOSED empty");
             std::_Exit(0);   /* a normal exit would wait for the thread that is reading stdin */
         }
