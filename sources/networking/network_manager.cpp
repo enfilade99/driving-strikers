@@ -185,6 +185,13 @@ static bool connect_via_modem(ConnectionProgress* progress=nullptr) {
         return false;
     }
 
+    /* DC99: with no BBA the network layer never started at power-on (current KallistiOS gives up
+     * when it finds no adapter), so start it now that the modem has an address */
+    if(net_init(0) < 0) {
+        S_ERROR("The network stack did not start on the modem link");
+        return false;
+    }
+
     return true;
 }
 #endif

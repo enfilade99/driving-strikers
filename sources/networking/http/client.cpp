@@ -407,7 +407,7 @@ std::pair<Response, HttpError> request(const std::string &method, const std::str
 
     auto s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if(s == -1) {
-        S_ERROR("Failed to create socket. errno: {1}", errno);
+        S_ERROR("Failed to create socket. errno: {0}", errno);
         return std::make_pair(Response(), HTTP_CONNECTION_FAILED);
     }
 
