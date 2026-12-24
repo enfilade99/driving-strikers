@@ -572,6 +572,7 @@ private:
 
     int leave_in_ = 0;      /* frames until leave_match(), so the LOADING text gets drawn first */
     void leave_match();
+    float congratulate_in_ = 0.0f;  /* seconds, 0 = not */
 
     std::shared_ptr<LevelState> level_state_;
 

@@ -1724,6 +1724,8 @@ void GameScene::update(float dt) {
         return;
     }
 
+    if(congratulate_in_ > 0.0f && (congratulate_in_ -= dt) <= 0.0f) say("Congratulations");
+
     if(handle_message_box_input()) {
         return;
     }
@@ -3485,7 +3487,7 @@ bool GameScene::on_game_finish() {
         const bool here = is_client() ? i == my_car_ : config->car_configs[i].game_controller == GAME_CONTROLLER_PLAYER;
         if(here && margin != 0 && config->car_configs[i].team == (margin > 0 ? TEAM_A : TEAM_B)) we_won = true;
     }
-    if(we_won) say("Congratulations");
+    if(we_won) congratulate_in_ = 1.8f;   /* after the horn */
 
     display_match_summary();
 #endif
