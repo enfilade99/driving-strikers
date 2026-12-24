@@ -116,9 +116,8 @@ void LogoParadeScene::fade_in_out_image() {
 
     if(counter_ == 0) {
         start_network();
-    } else if(counter_ == 1) {
         assets_promise_ = smlt::cr_async(&load_menu_assets_1);
-    } else if(counter_ == 2) {
+    } else if(counter_ == 1) {
         assets_promise_ = smlt::cr_async(&load_menu_assets_2);
     } else if(counter_ == 4) {
         // 4 == loading image
