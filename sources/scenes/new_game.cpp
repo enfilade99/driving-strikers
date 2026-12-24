@@ -14,6 +14,7 @@
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 
+#include "../voice.h"
 #include "new_game.h"
 
 InterstitialAdPtr NewGameScene::ad_;
@@ -337,16 +338,9 @@ void NewGameScene::kick_off() {
     assert(team_a_count_ == required_team_count);
     assert(team_b_count_ == required_team_count);
 
-#ifdef USE_VOICES
-    time_till_start_game_ = 2.5f;
-    auto sound = smlt::get_app()->shared_assets->find_sound("Start");
-#else
     time_till_start_game_ = 1.0f;
-    auto sound = smlt::get_app()->shared_assets->find_sound("SFXConfirm");
-#endif
-
-    if(sound) {
-        camera_->play_sound(sound);
+    if(!say("Start")) {
+        camera_->play_sound(smlt::get_app()->shared_assets->find_sound("SFXConfirm"));
     }
 
     show_button('B', false);

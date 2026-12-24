@@ -16,6 +16,7 @@
 #include "logo_parade.h"
 #include "../constants.h"
 #include "base/menu.h"
+#include "../networking/dc99_online.h"
 
 void LogoParadeScene::load() {
     overlay_ = new_stage();
@@ -32,7 +33,33 @@ void LogoParadeScene::load() {
     logos_.push_back("assets/logos/disclaimer.dtex");
 #endif
 
-    load_next_image();
+    /* DC99 PRESENTS, in the game's own lettering. The same font object is used by the menus later */
+    smlt::FontFlags font;
+    font.size = 50 * ui_scale();
+    font.weight = smlt::FONT_WEIGHT_BLACK;
+    font.style = smlt::FONT_STYLE_ITALIC;
+    const auto name = smlt::Font::generate_name("Kanit", font.size, font.weight, font.style);
+    if(!app->shared_assets->find_font(name)) {
+        auto f = app->shared_assets->new_font_from_family("Kanit", font, smlt::GARBAGE_COLLECT_NEVER);
+        f->set_name(name);
+        for(auto i = 0u; i < f->page_count(); ++i) {
+            f->page(i)->material->set_cull_mode(smlt::CULL_MODE_BACK_FACE);
+        }
+    }
+    presents_ = overlay_->ui->new_widget_as_label("DC99 PRESENTS");
+    presents_->set_font("Kanit", font.size, font.weight, font.style);
+    presents_->set_anchor_point(0.5f, 0.5f);
+    presents_->move_to(window->width() * 0.5f, window->height() * 0.5f);
+    presents_->set_text_colour(smlt::Colour::WHITE);
+    presents_->set_opacity(0.0f);
+}
+
+void LogoParadeScene::show(float amount) {
+    if(counter_ == 0) {
+        presents_->set_opacity(amount);
+    } else {
+        image_->set_background_colour(smlt::Colour(1.0f, 1.0f, 1.0f, amount));
+    }
 }
 
 void LogoParadeScene::activate() {
@@ -52,6 +79,9 @@ void LogoParadeScene::deactivate() {
 }
 
 void LogoParadeScene::update(float) {
+    /* Start or A moves on as soon as the loading allows */
+    if(input->axis_was_pressed("Start") || input->axis_was_pressed("Fire1")) skip_ = true;
+
     if(promise_->promise_.is_ready()) {
         if(!logos_.empty()) {
             load_next_image();
@@ -66,8 +96,9 @@ void LogoParadeScene::update(float) {
 
 void LogoParadeScene::fade_in_out_image() {
 #ifdef __DREAMCAST__
-    const float fade_time = 0.5f;
-    const float display_time = 3.0f;
+    /* DC99: was 0.5 and 3.0, 16 seconds in all. Loading happens meanwhile and is always waited for */
+    const float fade_time = 0.3f;
+    const float display_time = 1.2f;
 #else
     const float fade_time = 0.25f;
     const float display_time = 1.0f;
@@ -80,12 +111,12 @@ void LogoParadeScene::fade_in_out_image() {
         smlt::cr_yield();
 
         float x = smlt::clamp(timer / fade_time, 0.0f, 1.0f);
-        image_->set_background_colour(
-            smlt::Colour(1.0f, 1.0f, 1.0f, x)
-        );
+        show(x);
     }
 
-    if(counter_ == 1) {
+    if(counter_ == 0) {
+        start_network();
+    } else if(counter_ == 1) {
         assets_promise_ = smlt::cr_async(&load_menu_assets_1);
     } else if(counter_ == 2) {
         assets_promise_ = smlt::cr_async(&load_menu_assets_2);
@@ -95,7 +126,7 @@ void LogoParadeScene::fade_in_out_image() {
     }
 
     timer = 0.0f;
-    while(timer < display_time) {
+    while(timer < display_time && !skip_) {
         timer += app->time_keeper->delta_time();
         smlt::cr_yield();
     }
@@ -108,9 +139,7 @@ void LogoParadeScene::fade_in_out_image() {
         smlt::cr_yield();
 
         float x = smlt::clamp(timer / fade_time, 0.0f, 1.0f);
-        image_->set_background_colour(
-            smlt::Colour(1.0f, 1.0f, 1.0f, 1.0f - x)
-        );
+        show(1.0f - x);
     }
 }
 

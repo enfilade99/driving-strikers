@@ -26,9 +26,14 @@ protected:
         }
 
         S_INFO("Connection complete. Checking connectivity.");
-        smlt::cr_yield_for(smlt::Seconds(3.0f));
+        /* DC99: was a fixed 3 second wait and then a single try */
+        bool online = connected;
+        for(int i = 0; !online && i < 4; ++i) {
+            smlt::cr_yield_for(smlt::Seconds(0.3f));
+            online = smlt::network::internet_available();
+        }
 
-        if(!smlt::network::internet_available()) {
+        if(!online) {
             S_ERROR("Internet is still unavailable after connection");
             progress_.status = smlt::network::CONNECTION_STATUS_DISCONNECTED;
             smlt::cr_yield_for(smlt::Seconds(0.1f));

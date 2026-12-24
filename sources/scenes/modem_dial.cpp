@@ -103,7 +103,7 @@ void ModemDialScene::update(float dt) {
         ball_actor_->position().z + __builtin_cosf(time_since_activated_) * dia
     );
 
-    if(connection_succeeded_.is_initialized() && connection_succeeded_.is_ready() && time_since_activated_ > 5.0f) {
+    if(connection_succeeded_.is_initialized() && connection_succeeded_.is_ready() && time_since_activated_ > 1.0f) {
         if(connection_succeeded_.value()) {
             scenes->activate(target_scene_);
             return;

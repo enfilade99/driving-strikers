@@ -38,6 +38,7 @@ public:
 private:
     smlt::ui::Label* press_start_ = nullptr;
     smlt::ui::Label* underlay_ = nullptr;
+    smlt::ui::Label* online_ = nullptr;   /* DC99 */
 
     float alpha_ = 1.0f;
     float alpha2_ = 1.0f;

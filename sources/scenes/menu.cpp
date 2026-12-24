@@ -78,6 +78,7 @@ void MenuScene::load() {
 
     /* Before we do anything, load any existing options */
     auto opts = get_options();
+    opts->save_if_needed();
     opts->reload();
 
     /* Header Mode Select */
@@ -127,8 +128,8 @@ void MenuScene::load() {
 #endif
     }
 
-    /* We always disconnect networking if we return to the menu (hang up the modem) */
-    network_device_disconnect();
+    /* DC99: the modem used to hang up here, so every trip through this menu meant dialling again.
+     * Now it hangs up when an offline game starts, see hang_up() */
 
 #endif
 
@@ -228,7 +229,15 @@ void MenuScene::unload() {
 }
 
 
+/* DC99: free the phone line, unless there's a BBA */
+static void hang_up() {
+    if(network_device_needs_connection_to_work() && network_device_is_connected()) {
+        network_device_disconnect();
+    }
+}
+
 void MenuScene::new_game() {
+    hang_up();
     GameConfig config;
     config.type = GAME_TYPE_MATCH;
     config.car_count = (two_car_mode_enabled) ? 2 : 4;
@@ -274,6 +283,7 @@ void MenuScene::online() {
 }
 
 void MenuScene::league() {
+    hang_up();
     GameConfig config;
     config.type = GAME_TYPE_LEAGUE;
     config.chosen_stadium = smlt::optional<Stadium>();

@@ -15,6 +15,8 @@
 
 #include "title.h"
 #include "../constants.h"
+#include "../voice.h"
+#include "../networking/dc99_online.h"
 #include "stadiums.h"
 #include "clubs.h"
 #include "config.h"
@@ -55,15 +57,16 @@ void TitleScene::load() {
 
 #ifdef __DREAMCAST__
 #if !DISABLE_NETWORKING
-    ready_ = false;
+    start_network();   /* DC99: normally started by the logos already */
 
-    smlt::cr_async([=]() {
-        net_init(0);  /* Initialize networking */
-        press_start_->set_text(message);
-        ready_ = true;
-    });
-
-    press_start_->set_text(_T("CHECKING NETWORK"));
+    online_ = overlay_->ui->new_widget_as_label("");
+    online_->set_font("Kanit", 30 * ui_scale(), smlt::FONT_WEIGHT_BOLD, smlt::FONT_STYLE_NORMAL);
+    online_->set_anchor_point(0.5f, 1.0f);
+    online_->move_to(window->width() / 2, window->height() - (28 * ui_scale()));
+    online_->set_text_colour(smlt::Colour::WHITE);
+    online_->set_background_colour(smlt::Colour(0.0f, 0.0f, 0.0f, 0.35f));
+    online_->set_padding(16, 16, 2, 2);
+    online_->set_visible(false);
 #endif
 #endif
 }
@@ -304,18 +307,8 @@ void TitleScene::update(float dt) {
             return;
         }
 
-#ifdef USE_VOICES
-        const char* sound_effect = "Strikers";
-        const float duration = 3.0f;
-#else
-        const char* sound_effect = "SFXConfirm";
         const float duration = 0.35f;
-#endif
-
-        auto sound = smlt::get_app()->shared_assets->find_sound(sound_effect);
-        if(sound) {
-            camera_->play_sound(sound);
-        }
+        say("Strikers");
 
         next_ = smlt::cr_async([=]() {
             smlt::cr_yield_for(smlt::Seconds(duration));
@@ -326,6 +319,13 @@ void TitleScene::update(float dt) {
             scenes->activate("menu");
 #endif
         });
+    }
+
+    /* DC99: who's on, once we know. Nothing at all without a BBA or when the server is down */
+    if(online_ && online_info().reachable && !online_->is_visible()) {
+        const int n = online_info().players;
+        online_->set_text(n ? _F("DC99 ONLINE - {0} PLAYING").format(n) : std::string("DC99 ONLINE"));
+        online_->set_visible(true);
     }
 
     timer_ += dt;

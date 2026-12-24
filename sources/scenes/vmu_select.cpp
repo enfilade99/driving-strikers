@@ -94,9 +94,11 @@ auto detect_save_file = [](int controller, int port) -> bool {
     const char* pc = ps.c_str();
     /* FIXME: Perform some kind of corruption check? */
     file_t f = fs_open(pc, O_RDONLY);
-    if(f && fs_total(f) != size_t(-1)) {
-        fs_close(f);
-        S_INFO("Detected save file at: {0} with size {1}", p.str(), fs_total(f));
+    if(f == FILEHND_INVALID) return false;   /* DC99 */
+    const size_t size = fs_total(f);
+    fs_close(f);
+    if(size != size_t(-1)) {
+        S_INFO("Detected save file at: {0} with size {1}", p.str(), size);
         return true;
     } else {
         return false;
@@ -228,7 +230,7 @@ bool VMUSelect::vmus_changed() {
     int i = 0;
     for(int c = 0; c < 4; ++c) {
         for(int p = 0; p < 2; ++p) {
-            auto dev = maple_enum_dev(p, c + 1);
+            auto dev = maple_enum_dev(c, p + 1);
             if(dev && dev->valid && dev->info.functions & MAPLE_FUNC_MEMCARD) {
                 found.insert(i);
             }

@@ -1,3 +1,7 @@
+#ifndef __WIN32__
+#include <poll.h>
+#endif
+#include <cerrno>
 #include <simulant/simulant.h>
 #include <simulant/utils/string.h>
 #include <simulant/utils/json.h>
@@ -427,13 +431,36 @@ std::pair<Response, HttpError> request(const std::string &method, const std::str
 #endif
     });
 
+    /* DC99: this used to wait inside connect(), which froze the whole game for up to 30 seconds if
+     * the server didn't answer. Now everything keeps moving and we give up after settings.connect_timeout */
+    smlt::network::make_socket_not_blocking(s);
     auto conn = connect(s, (struct sockaddr*) &addr, location.sockaddr_size());
+#ifdef __WIN32__
+    const bool in_progress = conn != 0 && WSAGetLastError() == WSAEWOULDBLOCK;
+#else
+    const bool in_progress = conn != 0 && errno == EINPROGRESS;
+#endif
+    if(in_progress) {
+        const auto give_up = smlt::TimeKeeper::now_in_us() + uint64_t(settings.connect_timeout * 1000000);
+        while(true) {
+            smlt::cr_yield();
+            smlt::thread::yield();
+#ifdef __WIN32__
+            WSAPOLLFD pfd = {s, POLLOUT, 0};
+            WSAPoll(&pfd, 1, 0);
+#else
+            struct pollfd pfd = {s, POLLOUT, 0};
+            poll(&pfd, 1, 0);
+#endif
+            if(pfd.revents & (POLLHUP | POLLERR)) break;
+            if(pfd.revents & POLLOUT) { conn = 0; break; }
+            if(smlt::TimeKeeper::now_in_us() > give_up) break;
+        }
+    }
     if(conn != 0) {
         S_ERROR("Failed to connect to host: {0}. errno: {1}", parts->host, errno);
         return std::make_pair(Response(), HTTP_CONNECTION_FAILED);
     }
-
-    smlt::network::make_socket_not_blocking(s);
 
     smlt::cr_yield();
 

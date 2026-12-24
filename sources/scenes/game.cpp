@@ -40,6 +40,8 @@
 #include "stadiums.h"
 #include "../networking/http/client.h"
 #include "../dc99_server.h"
+#include "../voice.h"
+#include "vmu_screen.h"
 
 /* Broadcast snapshots X times per second */
 #define NETWORK_SNAPSHOT_RATE (1.0f / 22.0f)
@@ -1351,9 +1353,6 @@ void GameScene::load() {
 
     MEMORY_CHECKPOINT();
 
-    load_boost_anim();
-    load_gauge_anim();
-
     MEMORY_CHECKPOINT();
 
     if(STAT_BAR_ENABLED) {
@@ -1586,106 +1585,6 @@ void GameScene::send_leaderboard_request() {
     settings.timeout = 5;
 
     smlt::http::post(url, params, json, headers, settings);
-}
-
-void GameScene::load_gauge_anim() {
-    smlt::TextureFlags flags;
-    flags.auto_upload = false;
-    flags.flip_vertically = true;
-
-    smlt::TexturePtr base = stage_->assets->new_texture_from_file(
-        "assets/ui/vmu-gauge-anim/gauge.png", flags
-    );
-
-    base->convert(
-        smlt::TEXTURE_FORMAT_RGBA_4UB_8888,
-        {smlt::TEXTURE_CHANNEL_INVERSE_RED,
-         smlt::TEXTURE_CHANNEL_INVERSE_RED,
-         smlt::TEXTURE_CHANNEL_INVERSE_RED,
-         smlt::TEXTURE_CHANNEL_INVERSE_RED}
-    );
-
-    auto base_data = base->data();
-
-    for(int i = 0; i < 5; ++i) {
-        auto tex = stage_->assets->new_texture(48, 32, smlt::TEXTURE_FORMAT_RGBA_4UB_8888);
-        tex->set_auto_upload(false);
-
-        std::vector<uint8_t> new_data(48 * 32 * 4, 0);
-
-        for(int y = 0; y < 32; ++y) {
-            for(int x = 0; x < 48; ++x) {
-                int xidx = ((i * 48) + x);
-                int idx = ((y * base->width()) + xidx) * 4;
-                int tidx = ((y * 48) + x) * 4;
-
-                new_data[tidx + 0] = base_data[idx + 0];
-                new_data[tidx + 1] = base_data[idx + 1];
-                new_data[tidx + 2] = base_data[idx + 2];
-                new_data[tidx + 3] = base_data[idx + 3];
-            }
-        }
-
-        tex->set_data(new_data);
-
-        auto data_maybe = smlt::utils::vmu_lcd_image_from_texture(
-            tex, smlt::utils::VMU_IMAGE_GENERATION_MODE_ALPHA
-        );
-
-        if(data_maybe) {
-            auto data = data_maybe.value();
-            std::copy(data.begin(), data.end(), gauge_anim_[i].data);
-        } else {
-            S_ERROR("Couldn't convert VMU LCD texture");
-        }
-    }
-}
-
-void GameScene::load_boost_anim() {
-    smlt::TextureFlags flags;
-    flags.auto_upload = false;
-
-    smlt::TexturePtr base = stage_->assets->new_texture_from_file(
-        "assets/ui/vmu-boost-anim/boost.png", flags
-    );
-
-    base->convert(
-        smlt::TEXTURE_FORMAT_RGBA_4UB_8888,
-        {smlt::TEXTURE_CHANNEL_INVERSE_RED,
-         smlt::TEXTURE_CHANNEL_INVERSE_RED,
-         smlt::TEXTURE_CHANNEL_INVERSE_RED,
-         smlt::TEXTURE_CHANNEL_INVERSE_RED}
-    );
-
-    for(int i = 0; i < 4; ++i) {
-        auto tex = stage_->assets->new_texture(48, 32, smlt::TEXTURE_FORMAT_RGBA_4UB_8888);
-        tex->set_auto_upload(false);
-
-        std::vector<uint8_t> new_data(48 * 32 * 4);
-
-        for(int y = 0; y < 32; ++y) {
-            for(int x = 0; x < 48; ++x) {
-                int xidx = ((i * 48) + x);
-                int idx = ((y * base->width()) + xidx) * 4;
-                int tidx = ((y * 48) + x) * 4;
-
-                new_data[tidx + 0] = base->data()[idx + 0];
-                new_data[tidx + 1] = base->data()[idx + 1];
-                new_data[tidx + 2] = base->data()[idx + 2];
-                new_data[tidx + 3] = base->data()[idx + 3];
-            }
-        }
-
-        tex->set_data(new_data);
-
-        auto data_maybe = smlt::utils::vmu_lcd_image_from_texture(tex, smlt::utils::VMU_IMAGE_GENERATION_MODE_ALPHA);
-        if(data_maybe) {
-            auto data = data_maybe.value();
-            std::copy(data.begin(), data.end(), boost_anim_[i].data);
-        } else {
-            S_ERROR("Failed to generate VMU LCD texture");
-        }
-    }
 }
 
 void GameScene::activate_ball_ring() {
@@ -1999,6 +1898,7 @@ void GameScene::update(float dt) {
                     stage_camera_->move_to(smlt::Vec3(0, 60, 100.0f) * CameraBehaviour::distance());
                     stage_camera_->look_at(smlt::Vec3());
                 }
+                update_camera_label();
             }
 
             /* Handle navigation */
@@ -2164,50 +2064,25 @@ void GameScene::play_relayed_sound_effect(netmsg::SoundEffect effect, netmsg::So
 
 void GameScene::update_screens(float dt) {
     time_since_last_screen_update_ += dt;
-    if(time_since_last_screen_update_ > 0.5f) {
+    if(time_since_last_screen_update_ > 0.25f) {
         time_since_last_screen_update_ = 0.0f;
-
-        boost_frame_ = (boost_frame_ + 1) % 4;
 
         window->each_screen([=](std::string name, smlt::Screen* screen) {
             int port = int(name[0]) - 97;  /* Ascii letters ABCD to zero based index */
 
-            if(is_server()) {
-                /* If we're the server, just show our stats on all screens no matter
-                 * where they are */
-                auto c = cars_[0]->behaviour<SphereCarBehaviour>();
-                if(c->was_boosting_last_frame()) {
-                    screen->render(boost_anim_[boost_frame_].data);
-                } else {
-                    int frame = smlt::clamp(std::floor(4.95f * c->boost_level()), 0, 4);
-                    screen->render(gauge_anim_[frame].data);
-                }
-            } else if(is_client()) {
-                /* We need to work out which car is our car! */
-                for(int i = 0; i < config->car_count; ++i) {
-                    auto& cfg = config->car_configs[i];
-                    if(config->network_manager->client()->id() == cfg.client_id) {
-                        auto c = cars_[i]->behaviour<SphereCarBehaviour>();
-                        if(c->was_boosting_last_frame()) {
-                            screen->render(boost_anim_[boost_frame_].data);
-                        } else {
-                            int frame = smlt::clamp(std::floor(4.95f * c->boost_level()), 0, 4);
-                            screen->render(gauge_anim_[frame].data);
-                        }
-                        break;
-                    }
-                }
-            } else {
-                /* Find out which car this screen represents and then use those stats */
-                assert(port >= 0 && port < 4);
-                auto c = cars_[port]->behaviour<SphereCarBehaviour>();
-                if(c->was_boosting_last_frame()) {
-                    screen->render(boost_anim_[boost_frame_].data);
-                } else {
-                    int frame = smlt::clamp(std::floor(4.95f * c->boost_level()), 0, 4);
-                    screen->render(gauge_anim_[frame].data);
-                }
-            }
+            /* Whose VMU is this? Online it's always ours, whatever port it is in */
+            int who = is_client() ? my_car_ : is_server() ? 0 : port;
+            if(who < 0 || who >= config->car_count || !cars_[who]) return;
+
+            /* DC99: score, clock and boost instead of only a boost gauge. Only sent when it changed */
+            auto c = cars_[who]->behaviour<SphereCarBehaviour>();
+            VMUFrame frame;
+            draw_match_vmu(frame.data, teams_[TEAM_A].stats.goals, teams_[TEAM_B].stats.goals,
+                           int(std::max(0.0f, time_remaining_in_seconds_)), c->boost_level(),
+                           c->was_boosting_last_frame(), config->auto_mode ? -1 : c->team() == TEAM_A ? 0 : 1);
+            if(port < 0 || port > 3 || std::memcmp(frame.data, vmu_shown_[port].data, sizeof(frame.data)) == 0) return;
+            vmu_shown_[port] = frame;
+            screen->render(frame.data);
         });
     }
 }
@@ -3038,6 +2913,8 @@ void GameScene::quit_match() {
     // make sure any of our fiddling with the time scale is reverted
     app->time_keeper->set_time_scale(1.0f);
 
+    get_options()->save_if_needed();   /* DC99: the camera choice */
+
     if(is_online_game(config->type)) {
         /* If we're the server, broadcast to the clients that we're quitting! */
         if(config->type == GAME_TYPE_NETWORK_SERVER || config->type == GAME_TYPE_ONLINE_SERVER) {
@@ -3119,6 +2996,7 @@ void GameScene::show_pause_menu() {
     pause_menu_visible_ = true;
     pause_menu_->set_visible(true);
     resume_item_->focus();
+    update_camera_label();
 }
 
 void GameScene::hide_pause_menu() {
@@ -3129,6 +3007,7 @@ void GameScene::hide_pause_menu() {
     game_paused_ = false;
     pause_menu_visible_ = false;
     pause_menu_->set_visible(false);
+    if(camera_label_) camera_label_->set_visible(false);
     app->time_keeper->set_time_scale(1.0f);
 
     // FIXME: This is a terrible hack, playing sound needs pause/resume!
@@ -3547,6 +3426,15 @@ bool GameScene::on_game_finish() {
             sound, smlt::AUDIO_REPEAT_NONE, smlt::DISTANCE_MODEL_AMBIENT
         );
     }
+
+    /* DC99: a word for the winner. In split screen whoever wins is on this console */
+    const int margin = teams_[TEAM_A].stats.goals - teams_[TEAM_B].stats.goals;
+    bool we_won = false;
+    for(int i = 0; i < config->car_count; ++i) {
+        const bool here = is_client() ? i == my_car_ : config->car_configs[i].game_controller == GAME_CONTROLLER_PLAYER;
+        if(here && margin != 0 && config->car_configs[i].team == (margin > 0 ? TEAM_A : TEAM_B)) we_won = true;
+    }
+    if(we_won) say("Congratulations");
 
     display_match_summary();
 #endif
@@ -4045,6 +3933,23 @@ void GameScene::display_match_summary() {
                 quit_match();
             }},
     }}, &c);
+}
+
+/* DC99: which camera distance is in use, under the pause menu */
+void GameScene::update_camera_label() {
+    if(!camera_label_) {
+        camera_label_ = overlay_->ui->new_widget_as_label("");
+        camera_label_->set_font("Kanit", 30 * ui_scale(), smlt::FONT_WEIGHT_BLACK, smlt::FONT_STYLE_ITALIC);
+        camera_label_->set_anchor_point(0.5f, 0.0f);
+        camera_label_->set_text_colour(smlt::Colour::WHITE);
+        camera_label_->set_background_colour(smlt::Colour(0.0f, 0.0f, 0.0f, 0.5f));
+        camera_label_->set_padding(12, 12, 2, 2);
+        camera_label_->move_to(window->width() / 2, 48 * ui_scale());
+    }
+    char buf[48];
+    snprintf(buf, sizeof(buf), "X  CAMERA %d%%", int(CameraBehaviour::distance() * 100.0f + 0.5f));
+    camera_label_->set_text(buf);
+    camera_label_->set_visible(true);
 }
 
 void GameScene::halt_game(bool value) {

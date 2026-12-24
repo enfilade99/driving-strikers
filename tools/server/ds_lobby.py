@@ -25,6 +25,7 @@ lock = threading.RLock()
 logins = collections.OrderedDict()      # token -> name
 rooms = {}                              # id -> Room
 hits = collections.defaultdict(collections.deque)
+recent = collections.deque(maxlen=20)    # latest results, newest first
 next_id = int(time.time()) % 100000
 
 
@@ -70,6 +71,7 @@ class Room:
                 log("room", self.id, "result", rec)
                 with lock, open(cfg["results"], "a") as f:
                     f.write(json.dumps(rec) + "\n")
+                    recent.appendleft(rec)
             else:
                 log("room", self.id, word, rest)
         self.proc.wait()
@@ -166,6 +168,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
+        if self.command == "GET":
+            self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
@@ -201,7 +205,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(429)
         path = self.path.partition("?")[0].rstrip("/")
         if path == "/ds/ping":
-            self.reply(200, {"ok": True})
+            with lock:
+                live = [r for r in rooms.values() if r.players]
+            self.reply(200, {"ok": True, "players": sum(r.players for r in live), "rooms": len(live)})
+        elif path == "/ds/status":
+            # For web pages (dc99.net): who is playing now and the latest results
+            with lock:
+                live = [{"host": r.host, "players": r.players, "playing": r.state != "LOBBY"}
+                        for r in rooms.values() if r.players]
+                latest = list(recent)
+            self.reply(200, {"players": sum(r["players"] for r in live), "rooms": live, "recent": latest})
         elif path == "/ds/rooms":
             with lock:
                 live = [{"id": r.id, "host_name": r.host, "player_count": r.players, "status":
@@ -245,6 +258,11 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     if len(sys.argv) > 1:
         cfg.update(json.load(open(sys.argv[1])))
+    try:
+        with open(cfg["results"]) as f:
+            recent.extendleft(json.loads(line) for line in collections.deque(f, 20))
+    except (OSError, ValueError):
+        pass
     ThreadingHTTPServer.daemon_threads = True
     srv = ThreadingHTTPServer(("0.0.0.0", cfg["http_port"]), Handler)
     log("DC99 Online lobby on port", cfg["http_port"], "rooms on UDP", cfg["udp_first"], "to", cfg["udp_first"] + cfg["max_rooms"] - 1)

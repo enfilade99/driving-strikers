@@ -49,7 +49,8 @@ struct Options {
 
     /* Unpersisted */
     unicode username;  /* Username from the matchmaker */
-    std::string domain = "realityjump.co.uk";  /* Domain for online server */
+    std::string domain;                /* DC99: address of the lobby server in use */
+    std::vector<std::string> servers;  /* DC99: the ones to choose from, see networking/dc99_online.h */
 
 
     bool save();
@@ -69,6 +70,12 @@ struct Options {
     }
 
     int difficulty = 0;
+
+    /* DC99: how close the camera sits, as an index into the list in behaviours/camera.cpp.
+     * Changed in the pause menu; written to the VMU later, so the match doesn't stop for it */
+    int camera = 0;
+    bool unsaved = false;
+    void save_if_needed() { if(unsaved) save(); }
 };
 
 

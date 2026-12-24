@@ -291,6 +291,8 @@ static void start() {
 #endif
 
 #include "options.h"
+#include "networking/dc99_online.h"
+#include <sstream>
 #include "input.h"
 #include "dc99_server.h"
 #include "misc/ads.h"
@@ -475,13 +477,17 @@ public:
         S_DEBUG("Getting domain");
 
         /* DC99: the server address is a text file on the disc, so it can change without a new build */
-        std::string dc99_host = "webirc.dc99.net:8099";
+        opts->servers.clear();
         auto host_file = vfs->read_file("assets/dc99/server.txt");
         if(host_file) {
-            std::string line;
-            if(*host_file >> line && !line.empty()) dc99_host = line;
+            std::stringstream contents;
+            contents << host_file->rdbuf();
+            opts->servers = read_server_list(contents.str());
         }
-        opts->domain = args->arg_value<std::string>("mm-host").value_or(std::move(dc99_host));
+        auto forced = args->arg_value<std::string>("mm-host");
+        if(forced) opts->servers = {forced.value()};
+        if(opts->servers.empty()) opts->servers.push_back("webirc.dc99.net:8099");
+        opts->domain = opts->servers[0];
         //opts->domain = "localhost:8000";
 
         S_DEBUG("Domain is: {0}", get_options()->domain);

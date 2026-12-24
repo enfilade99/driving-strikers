@@ -13,6 +13,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+#include "../options.h"
 #include "camera.h"
 #include "car.h"
 
@@ -41,15 +42,18 @@ float CameraBehaviour::calculate_zoom_distance(smlt::AABB &box) {
     return std::min(distance, max_zoom);
 }
 
-static const float DISTANCES[] = {0.8f, 0.67f, 1.0f};
-static int distance_index = 0;
+/* DC99: X in the pause menu steps through these. 1.0 is where retail put it */
+static const float DISTANCES[] = {0.8f, 0.7f, 0.6f, 0.5f, 1.0f, 0.9f};
+static const int DISTANCE_COUNT = sizeof(DISTANCES) / sizeof(DISTANCES[0]);
 
 float CameraBehaviour::distance() {
-    return DISTANCES[distance_index];
+    return DISTANCES[get_options()->camera % DISTANCE_COUNT];
 }
 
 void CameraBehaviour::next_distance() {
-    distance_index = (distance_index + 1) % 3;
+    auto opts = get_options();
+    opts->camera = (opts->camera + 1) % DISTANCE_COUNT;
+    opts->unsaved = true;
 }
 
 void CameraBehaviour::update(float dt) {

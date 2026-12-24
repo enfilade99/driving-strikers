@@ -13,6 +13,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+#include "../voice.h"
 #include <simulant/utils/json.h>
 #include "team_select.h"
 #include "clubs.h"
@@ -301,19 +302,9 @@ void TeamSelect::select() {
     }
 
     auto play_sound_and_ready = [&](Club selected_club) {
-#ifdef USE_VOICES
-        auto sound = smlt::get_app()->shared_assets->find_sound(
-            selected_club.initials.str()
-        );
-        float duration = 2.0f;
-#else
-        auto sound = smlt::get_app()->shared_assets->find_sound(
-            "SFXConfirm"
-        );
-        float duration = 0.35f;
-#endif
-        if(sound) {
-            camera_->play_sound(sound);
+        const float duration = 0.35f;
+        if(!say(selected_club.initials.str())) {
+            camera_->play_sound(smlt::get_app()->shared_assets->find_sound("SFXConfirm"));
         }
 
         selected_widget_ = club_widgets_.at(selected_club.initials.str());
@@ -336,20 +327,9 @@ void TeamSelect::select() {
                 );
             }
 
-#ifdef USE_VOICES
-            auto sound_name = selected_club.initials.str();
-            float duration = 1.5f;
-#else
-            auto sound_name = "SFXConfirm";
-            float duration = 0.15f;
-#endif
-
-            auto sound = smlt::get_app()->shared_assets->find_sound(
-                sound_name
-            );
-
-            if(sound) {
-                camera_->play_sound(sound);
+            const float duration = 0.15f;
+            if(!say(selected_club.initials.str())) {
+                camera_->play_sound(smlt::get_app()->shared_assets->find_sound("SFXConfirm"));
             }
 
             freeze_input_ = true;

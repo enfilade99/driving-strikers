@@ -555,12 +555,10 @@ private:
         uint8_t data[(48 * 32) / 8];
     };
 
-    VMUFrame gauge_anim_[5];
-    void load_gauge_anim();
+    VMUFrame vmu_shown_[4] = {};   /* DC99 */
 
-    int boost_frame_ = 0;
-    VMUFrame boost_anim_[4];
-    void load_boost_anim();
+    smlt::ui::Label* camera_label_ = nullptr;
+    void update_camera_label();
 
     std::shared_ptr<LevelState> level_state_;
 

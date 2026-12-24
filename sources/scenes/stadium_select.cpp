@@ -13,6 +13,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+#include "../voice.h"
 #include <simulant/utils/json.h>
 #include "stadium_select.h"
 #include "stadiums.h"
@@ -286,20 +287,12 @@ void StadiumSelect::select() {
     auto sound = smlt::get_app()->shared_assets->find_sound("SFXConfirm");
     float duration = 0.35f;
 
-#ifdef USE_VOICES
-    duration = 2.0f;
-    if(selected.code != "RND") {
-        auto sound_name = selected.code.c_str();
-        sound = smlt::get_app()->shared_assets->find_sound(sound_name);
-    }    
-#endif
-
-    if(sound) {
+    if(!say(selected.code.str()) && sound) {
         camera_->play_sound(sound);
     }
 
     selected_widget_ = stadium_widgets_.at(selected.code.str());
-    next_ = smlt::cr_async([&]() {
+    next_ = smlt::cr_async([=]() {
         smlt::cr_yield_for(smlt::Seconds(duration));
         ready();
     });

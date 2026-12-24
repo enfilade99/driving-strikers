@@ -30,6 +30,7 @@
 
 #include "http/client.h"
 #include "../options.h"
+#include "dc99_online.h"
 
 namespace smlt {
 namespace network {
@@ -44,8 +45,7 @@ static bool network_device_connected() {
 
 bool internet_available() {
     /* DC99: ask our own server, that's the one that matters */
-    auto resp = http::request("HEAD", "http://" + get_options()->domain + "/ds/ping");
-    return resp.first.status_code == http::OK && resp.second == http::HTTP_NO_ERROR;
+    return find_server();
 }
 
 #if defined(__DREAMCAST__)
@@ -130,6 +130,7 @@ static bool connect_via_modem(ConnectionProgress* progress=nullptr) {
         phone_number = "111111111";
     }
 
+    ppp_shutdown();   /* DC99: in case an earlier call was cut off */
     ppp_init();
 
     smlt::cr_yield();

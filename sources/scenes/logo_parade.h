@@ -46,7 +46,12 @@ private:
     std::deque<smlt::Path> logos_;
     int counter_ = 0;
 
-    smlt::ui::Image* image_;
+    /* DC99 */
+    smlt::ui::Label* presents_ = nullptr;
+    bool skip_ = false;
+    void show(float amount);
+
+    smlt::ui::Image* image_ = nullptr;
     smlt::TexturePtr current_logo_;
 
     std::shared_ptr<PromiseHolder> promise_;

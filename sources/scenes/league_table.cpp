@@ -13,6 +13,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+#include "../voice.h"
 #include "league_table.h"
 
 static const smlt::Colour HIGHLIGHT_COLOUR = smlt::Colour::from_bytes(190, 20, 20, 255);
@@ -175,21 +176,14 @@ void LeagueTable::next_match() {
     /* Random stadium, but avoiding the one we just did */
     config->chosen_stadium = smlt::RandomGenerator().choice(available_stadiums);
 
-#ifdef USE_VOICES
-    int which = smlt::RandomGenerator().int_in_range(0, 1);
-    auto sound = smlt::get_app()->shared_assets->find_sound((which > 0) ? "Start" : "LetsGo");
-    float duration = 3.5f;
-#else
-    auto sound = smlt::get_app()->shared_assets->find_sound("SFXConfirm");
-    float duration = 0.35f;
-#endif
-    if(sound) {
-        camera_->play_sound(sound);
+    const float duration = 0.35f;
+    if(!say(smlt::RandomGenerator().int_in_range(0, 1) ? "Start" : "LetsGo")) {
+        camera_->play_sound(smlt::get_app()->shared_assets->find_sound("SFXConfirm"));
     }
 
     hide_buttons();
 
-    next_ = smlt::cr_async([&]() {
+    next_ = smlt::cr_async([=]() {
         smlt::cr_yield_for(smlt::Seconds(duration));
         scenes->activate("loading");
     });

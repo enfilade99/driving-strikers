@@ -43,6 +43,7 @@ enum Status {
 struct RequestSettings {
     bool follow_redirects = false;
     int timeout = 30;
+    int connect_timeout = 12;   /* DC99 */
 };
 
 enum HttpError {

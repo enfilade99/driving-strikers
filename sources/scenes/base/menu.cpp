@@ -141,28 +141,6 @@ struct {
     {"Music[Lobby]",    "assets/audio/music/6.connect.ogg"                      },
     {"Music[Theme]",    "assets/audio/music/7.theme.ogg"                        },
 #endif
-#ifdef USE_VOICES
-    {"Congratulations", "assets/audio/voice/riggs/Congratulations.wav"          },
-    {"Start",           "assets/audio/voice/riggs/StartYourEngines.wav"         },
-    {"LetsGo",          "assets/audio/voice/riggs/LetsGo.wav"                   },
-    {"Strikers",        "assets/audio/voice/riggs/DrivingStrikers.wav"          },
-
-    {"BSB",             "assets/audio/voice/riggs/Stadium_BlueSkyBeach.wav"     },
-    {"CSC",             "assets/audio/voice/riggs/Stadium_CobblestoneCastle.wav"},
-    {"LLV",             "assets/audio/voice/riggs/Stadium_LaplandVillage.wav"   },
-    {"MLC",             "assets/audio/voice/riggs/Stadium_MoonLightCity.wav"    },
-    {"RHR",             "assets/audio/voice/riggs/Stadium_RedHotRocks.wav"      },
-    {"SHH",             "assets/audio/voice/riggs/Stadium_SkyHighHoops.wav"     },
-
-    {"CRF",             "assets/audio/voice/riggs/Team_CruelFuel.wav"           },
-    {"ESQ",             "assets/audio/voice/riggs/Team_ElectricSquad.wav"       },
-    {"FLW",             "assets/audio/voice/riggs/Team_FlamingWheels.wav"       },
-    {"FZT",             "assets/audio/voice/riggs/Team_FrozenThunder.wav"       },
-    {"LVX",             "assets/audio/voice/riggs/Team_LuckyVixens.wav"         },
-    {"SKA",             "assets/audio/voice/riggs/Team_SkilledAllstars.wav"     },
-    {"STR",             "assets/audio/voice/riggs/Team_SteelRebels.wav"         },
-    {"VNR",             "assets/audio/voice/riggs/Team_VenomousRhinos.wav"      },
-#endif
 };
 
 struct {

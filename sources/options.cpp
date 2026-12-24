@@ -90,6 +90,7 @@ smlt::optional<std::string> Options::save_file_path() const {
 }
 
 bool Options::save() {
+    unsaved = false;
     auto path = save_file_path();
     if(!path) {
         return false;
@@ -109,8 +110,9 @@ bool Options::save() {
     json += _F("\"resolution\": \"{0}\", ").format(smlt::network::json_escape(resolution));
     json += _F("\"special_stage_unlocked\": {0}, ").format(special_stage_unlocked ? "true" : "false");
     json += _F("\"rumble\": {0}, ").format(rumble_enabled ? "true" : "false");
-    json += _F("\"sixty_hz\": {0}").format(sixty_hz ? "true" : "false");
-    json += _F("\"upnp_enabled\": {0}").format(upnp_enabled ? "true" : "false");
+    json += _F("\"sixty_hz\": {0}, ").format(sixty_hz ? "true" : "false");
+    json += _F("\"upnp_enabled\": {0}, ").format(upnp_enabled ? "true" : "false");   /* DC99: a comma was missing before this one */
+    json += _F("\"camera\": {0}").format(camera);
     json += "}";
 
 #ifdef __DREAMCAST__
@@ -149,7 +151,7 @@ bool Options::save() {
 
     fs_unlink(cp);
     file_t f = fs_open(cp, O_WRONLY);
-    if(f) {
+    if(f != FILEHND_INVALID) {   /* DC99: a failed open is -1, which counted as success */
         if(fs_write(f, (const char*) pkg_out, pkg_size) < 0) {
             S_ERROR("Couldn't write VMU file");
         } else {
@@ -217,7 +219,7 @@ bool Options::reload(bool force) {
 #ifdef __DREAMCAST__
     std::string json_data;
     file_t f = fs_open(path->c_str(), O_RDONLY);
-    if(f) {
+    if(f != FILEHND_INVALID) {
         int total = fs_total(f);
         if(total != -1) {
             std::vector<uint8_t> data(fs_total(f));
@@ -226,6 +228,7 @@ bool Options::reload(bool force) {
             vmu_pkg_t pkg;
             if(vmu_pkg_parse(&data[0], data.size(), &pkg) != 0) {
                 S_ERROR("Error reading VMU");
+                fs_close(f);
                 return false;
             }
 
@@ -322,6 +325,10 @@ bool Options::reload(bool force) {
 
     if (json->has_key("sixty_hz")) {
         opts->sixty_hz = json["sixty_hz"]->to_bool().value_or(false);
+    }
+
+    if(json->has_key("camera")) {
+        opts->camera = std::max(0, int(json["camera"]->to_int().value_or(0)));
     }
 
     if(json->has_key("difficulty")) {
