@@ -77,3 +77,18 @@ Readout: "worst N = p(steps) l a d s" = physics, logic, late, draw, send of the 
 Emulator: old/new drawing identical on beach, lava, city; menu sounds match the wavs; worst frame 19 ms over 5 goals
 (was 13-31 ms physics spikes). Emulator timing is not hardware timing.
 - Whistle after a goal was silent (positional, 1 unit range); now ambient like the countdown.
+
+### Dec 23 night: aiming for a steady 60
+Hardware before this build: castle 53 fps (touching 60), worst frame 20-23 ms (phys 2.0 logic 1.6 late 2.4 draw 7.4 send 4.4).
+- Timing emulator: Flycast's interpreter plus a cache timing model, close to the real console (tools/flycast/
+  timing_emulator.patch, prof_all.sh, prof.py). Gives time per function without hardware tests.
+- Biggest find: libstdc++ has no atomics on SH4, so every shared_ptr copy took a mutex, ~1,300 a frame, ~2.75 ms.
+  Replaced in sources/dc99_atomic.cpp. Also removed: empty per-material updates, asset clean-up every frame (now every
+  15th), input name lookups, scan of all 256 sound slots.
+- Castle in the timing emulator: 16.4 -> 12.8 ms of work per frame.
+- Camera: follow speed depended on frame rate (faster at high fps). Now fixed at retail's feel (~22 fps equivalent):
+  follow_per_second in behaviours/camera.cpp.
+- Whistle un-muting reverted: countdown.wav already ends with one, the second was a 7 kHz screech.
+- Menus: VMU save was re-read on every Mode Select / Stadium Select; 0.5 s fades -> 0.125; 1 s pauses after picks -> 0.35.
+- sh4zam: not used. The vertex loops are already SH4 assembly; matrix maths left over is ~0.26 ms a frame.
+- Soak: 5 demo matches back to back, all 5 stadiums, no crash (emulator).

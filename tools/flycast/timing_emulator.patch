@@ -1,0 +1,134 @@
+diff -ru ../flycast/core/hw/sh4/interpr/sh4_interpreter.cpp core/hw/sh4/interpr/sh4_interpreter.cpp
+--- ../flycast/core/hw/sh4/interpr/sh4_interpreter.cpp	2026-12-10 15:39:50.901833602 -0400
++++ core/hw/sh4/interpr/sh4_interpreter.cpp	2026-12-23 22:02:16.862329427 -0400
+@@ -14,6 +14,20 @@
+ #include "debug/gdb_server.h"
+ #include "../sh4_cycles.h"
+ 
++#include <csignal>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++// DC99 profiler: SIGUSR1 starts, SIGUSR2 stops and writes /tmp/prof.bin (cycles per PC, 16 MB RAM)
++extern int dcPenalty; extern u64 dcMiss, icMiss;
++static volatile int profOn = 0;
++static u32 *profC, *profN;
++static u64 profTotal;
++static void profSig(int s) {
++	if (s == SIGUSR1) { memset(profC, 0, 0x800000 * 4); memset(profN, 0, 0x800000 * 4); profTotal = 0; profOn = 1; }
++	else { profOn = 0; FILE *f = fopen("/tmp/prof.bin", "wb"); fwrite(profC, 4, 0x800000, f); fwrite(profN, 4, 0x800000, f); fclose(f); }
++}
++static int profInit = [] { profC = (u32 *)calloc(0x800000, 4); profN = (u32 *)calloc(0x800000, 4); signal(SIGUSR1, profSig); signal(SIGUSR2, profSig); return 0; }();
+ Sh4ICache icache;
+ Sh4OCache ocache;
+ Sh4Interpreter *Sh4Interpreter::Instance;
+@@ -49,9 +63,14 @@
+ 			try {
+ 				do
+ 				{
++					const int c0 = ctx->cycle_counter;
++					const u32 pc0 = ctx->pc;
+ 					u32 op = ReadNexOp();
+ 
++					dcPenalty += 0;
+ 					ExecuteOpcode(op);
++					ctx->cycle_counter -= dcPenalty; dcPenalty = 0;
++					if (profOn) { const u32 i = (pc0 & 0xFFFFFF) >> 1; profC[i] += c0 - ctx->cycle_counter; profN[i]++; }
+ 				} while (ctx->cycle_counter > 0);
+ 				ctx->cycle_counter += SH4_TIMESLICE;
+ 				UpdateSystem_INTC();
+diff -ru ../flycast/core/hw/sh4/sh4_cycles.cpp core/hw/sh4/sh4_cycles.cpp
+--- ../flycast/core/hw/sh4/sh4_cycles.cpp	2026-12-10 15:39:50.901974788 -0400
++++ core/hw/sh4/sh4_cycles.cpp	2026-12-23 22:10:18.746645879 -0400
+@@ -62,7 +62,7 @@
+ 		false,
+ 		true,	// mac.wl @Rm+,@Rn+
+ 	};
+-	if (isMemOp[opcode->ex_type])
++	if (false && isMemOp[opcode->ex_type])
+ 	{
+ 		if (++memOps < 4)
+ 			cycles = mmu_enabled() ? 5 : 2;
+@@ -285,7 +285,7 @@
+ 
+ 	case 3:
+ 		// System RAM
+-		return 7;	// or 12 if row miss TODO average?
++		return 12;	// DC99: mostly row misses
+ 
+ 	case 4:
+ 		// TA FIFO
+@@ -481,7 +481,7 @@
+ 
+ 	case 3:
+ 		// System RAM
+-		return 4;	// or 9 if row miss TODO average?
++		return 9;
+ 
+ 	case 4:
+ 		// TA FIFO
+diff -ru ../flycast/core/hw/sh4/sh4_interpreter.h core/hw/sh4/sh4_interpreter.h
+--- ../flycast/core/hw/sh4/sh4_interpreter.h	2026-12-10 15:39:50.901974788 -0400
++++ core/hw/sh4/sh4_interpreter.h	2026-12-23 22:02:16.861474742 -0400
+@@ -32,6 +32,6 @@
+ #ifdef STRICT_MODE
+ 	static constexpr int CPU_RATIO = 1;
+ #else
+-	static constexpr int CPU_RATIO = 8;
++	static constexpr int CPU_RATIO = 1;
+ #endif
+ };
+diff -ru ../flycast/core/hw/sh4/sh4_mem.cpp core/hw/sh4/sh4_mem.cpp
+--- ../flycast/core/hw/sh4/sh4_mem.cpp	2026-12-10 15:39:50.901974788 -0400
++++ core/hw/sh4/sh4_mem.cpp	2026-12-23 22:02:16.862136434 -0400
+@@ -290,8 +290,41 @@
+ 	return nullptr;
+ }
+ 
++// DC99: cache timing model (tags only). 16 KB data cache, 8 KB instruction cache, direct mapped
++#include "sh4_cycles.h"
++u32 dcTag[512], icTag[256]; bool dcDirty[512]; int dcPenalty; u64 dcMiss, icMiss;
++static Sh4Cycles mdl(1);
++template<bool W> static inline void dcTouch(u32 a, int size) {
++	if ((a >> 26) == 0x38) return;                 // store queues
++	const u32 area = a >> 29;
++	if (area == 5 || area == 7 || ((a >> 26) & 7) != 3) {
++		dcPenalty += W ? mdl.writeAccessCycles(a, size) / 2 : mdl.readAccessCycles(a, size);
++		return;
++	}
++	const u32 l = (a >> 5) & 511, t = (a & 0x1fffffff) >> 5;
++	if (dcTag[l] != t) {
++		dcPenalty += mdl.readAccessCycles(a, 32); dcMiss++;
++		if (dcDirty[l]) dcPenalty += mdl.writeAccessCycles(a, 32) / 2;
++		dcTag[l] = t; dcDirty[l] = false;
++	}
++	if (W) dcDirty[l] = true;
++}
++template<typename T> static T DYNACALL mR(u32 a) { dcTouch<false>(a, sizeof(T)); return addrspace::readt<T>(a); }
++template<typename T> static void DYNACALL mW(u32 a, T d) { dcTouch<true>(a, sizeof(T)); addrspace::writet<T>(a, d); }
++static u16 DYNACALL mI(u32 a) {
++	const u32 l = (a >> 5) & 255, t = (a & 0x1fffffff) >> 5;
++	if (icTag[l] != t) { icTag[l] = t; dcPenalty += mdl.readAccessCycles(a, 32); icMiss++; }
++	return addrspace::readt<u16>(a);
++}
++
+ void SetMemoryHandlers()
+ {
++	if (!config::DynarecEnabled) {
++		IReadMem16 = &mI;
++		ReadMem8 = &mR<u8>; ReadMem16 = &mR<u16>; ReadMem32 = &mR<u32>; ReadMem64 = &mR<u64>;
++		WriteMem8 = &mW<u8>; WriteMem16 = &mW<u16>; WriteMem32 = &mW<u32>; WriteMem64 = &mW<u64>;
++		return;
++	}
+ #ifdef STRICT_MODE
+ 	static bool interpreterRunning;
+ 
+diff -ru ../flycast/core/version.h core/version.h
+--- ../flycast/core/version.h	2026-12-10 21:19:16.405562249 -0400
++++ core/version.h	2026-12-23 21:51:57.255982883 -0400
+@@ -2,4 +2,4 @@
+ 
+ #define GIT_VERSION		"d023ffa"
+ #define GIT_HASH		"d023ffa"
+-#define BUILD_DATE		"2026-12-11T01:19:16Z"
++#define BUILD_DATE		"2026-12-24T01:51:57Z"
