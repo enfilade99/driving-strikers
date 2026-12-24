@@ -100,3 +100,19 @@ for the screen). Started at 15-18.
   default is now 0.8 of retail's distance. X while paused cycles 0.8 / 0.67 / 1.0 (retail) (behaviours/camera.cpp).
   Not saved between boots yet. Seen on beach, lava, city, Lapland in the emulator; castle not yet.
 - Menus: better, Adam thinks they could be faster still but is fine with it.
+
+### Dec 24: online play on our own server
+- Design: the match runs on a server (the Pi), not on one player's Dreamcast. Nobody has a host advantage and nobody needs
+  port forwarding. The first player in a room is the leader and picks the settings; if they leave, the next player takes over.
+- tools/server/ds_lobby.py = lobby (plain HTTP, TCP 8099). One game process per room (sources/dc99_server.cpp), UDP 30100-30103.
+  About 31 MB and 2-3% of a PC core per match. install.sh / uninstall.sh for the Pi. Not compatible with retail online play.
+- The disc file assets/dc99/server.txt holds the server address, no new build needed to change it.
+- KallistiOS now has Cypress's network fixes (tools/kos, with his permission).
+- Modem: current KOS never starts its network layer without a BBA; the game now starts it after the modem connects.
+- Fixed from retail: about half of online jumps were lost (button checked 30x a second, press lasts one frame); "match starts" was
+  sent only once; the wrong car was taken over after somebody left; a rotation packing mistake; score and clock now
+  come from the server with every update.
+- Playback delay adjusts itself (retail: fixed 136 ms, on an emulated modem a third of frames had nothing new to show).
+- One cheat at the title shows the connection online: ping (worst), lost %, longest gap, buffer, dry (frames with no new data).
+- Emulator: BBA ping ~45 ms, modem ~88 ms, 0% lost. Four players with 3% loss fine. Real hardware not tested yet.
+- Next: hardware test modem and BBA; then own-car prediction so steering reacts at once; router ports and public address.
