@@ -262,7 +262,7 @@ private:
     smlt::ui::Label* score_label_;
     smlt::ui::Label* team_a_label_;
     smlt::ui::Label* team_b_label_;
-    smlt::ui::Label* time_label_;
+    smlt::ui::Label* time_label_ = nullptr;
     smlt::ui::Label* title_ = nullptr;
     smlt::ui::Label* waiting_ = nullptr;
 

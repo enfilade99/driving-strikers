@@ -4,8 +4,8 @@
 Makes a patched COPY of your own Driving Strikers CDI:
   python3 ds_cdi_patch.py "DrivingStrikersDigital.cdi" 1ST_READ.BIN "Driving Strikers DC99.cdi" disc
 
-The optional last argument is a folder whose contents are added to the disc
-(e.g. disc/assets/dc99/... becomes a new assets/dc99 folder).
+Any further arguments are folders laid out like the disc. Their files are added, or replace
+the ones already there (e.g. disc/assets/dc99/server.txt, extras/assets/audio/chime.wav).
 
 How: the disc has a big padding file ("0.0") placed right before 1ST_READ.BIN.
 If the new 1ST_READ.BIN is bigger, it is moved back into the end of that padding
@@ -69,10 +69,11 @@ def make_sector_2336(subheader, data2048):
 
 # ---------- disc layout ----------
 def main():
-    if len(sys.argv) not in (4, 5):
+    if len(sys.argv) < 4:
         print(__doc__); sys.exit(1)
-    src, newboot, dst = sys.argv[1:4]
-    addroot = sys.argv[4] if len(sys.argv) == 5 else None
+    patch(*sys.argv[1:4], sys.argv[4:])
+
+def patch(src, newboot, dst, addroots=()):
     if os.path.abspath(src) == os.path.abspath(dst):
         sys.exit("Output must be a different file than the original.")
     boot = open(newboot, 'rb').read()
@@ -138,18 +139,31 @@ def main():
     if pad_ext + (pad_size + 2047) // 2048 != boot_ext:
         sys.exit("Unexpected layout - please use your ORIGINAL, unpatched CDI.")
 
-    # new folders/files to add (each new folder must not exist yet; its parent must)
-    adds = []   # (disc_dir_path, [ (name, bytes) ])
-    if addroot:
+    # files to add or replace, collected from all the folders; later folders win
+    wanted = {}     # disc dir -> {name: bytes}
+    for addroot in addroots:
         for top, dirs, files in os.walk(addroot):
             rel = os.path.relpath(top, addroot).replace(os.sep, '/')
-            if rel == '.' or not files: continue
-            if lookup(vds[0][0], vds[0][1], rel):
-                sys.exit(f"'{rel}' already exists on this disc - please use your ORIGINAL, unpatched CDI.")
+            for name in sorted(files):
+                if name.startswith('.') or name.lower() in ('thumbs.db', 'desktop.ini') or name.lower().startswith('readme'): continue
+                if rel == '.': sys.exit(f"'{name}' has to be inside a folder like assets/..., as on the disc.")
+                have = wanted.setdefault(next((r for r in wanted if r.lower() == rel.lower()), rel), {})
+                have[next((n for n in have if n.lower() == name.lower()), name)] = open(os.path.join(top, name), 'rb').read()
+    adds = []       # new folders: (disc_dir_path, [(name, bytes)])
+    into = []       # new files in folders that exist: [dir, name, bytes, extent]
+    replaced = {}   # extent of the old file -> bytes
+    for rel, files in sorted(wanted.items()):
+        there = lookup(vds[0][0], vds[0][1], rel)
+        if not there:
             parent = rel.rsplit('/', 1)[0] if '/' in rel else ''
             if lookup(vds[0][0], vds[0][1], parent) is None:
                 sys.exit(f"Parent folder '{parent}' not found on disc.")
-            adds.append((rel, [(f, open(os.path.join(top, f), 'rb').read()) for f in sorted(files)]))
+            adds.append((rel, sorted(files.items())))
+            continue
+        old = {e[0].upper(): e for e in read_dir(*there, vds[0][1])}
+        for name, data in sorted(files.items()):
+            if name.upper() in old: replaced[old[name.upper()][1]] = data
+            else: into.append([rel, name, data, None])
 
     # every file record in every table: (table, name, extent, size, sector_lba, offset)
     all_recs = []
@@ -176,6 +190,9 @@ def main():
                     sys.exit(f"Could not convert model {name}")
                 models[ext] = conv
 
+    for ext, data in replaced.items():
+        models[ext] = (dcm_convert.convert(data) if dcm_convert.is_v0(data) else data)
+
     # allocate sectors at the end of the padding: [pad][new dirs][new files][models][1ST_READ]
     end = boot_ext + (boot_size + 2047) // 2048
     need_boot = (len(boot) + 2047) // 2048
@@ -183,8 +200,11 @@ def main():
     new_boot_ext = cur
     model_ext = {}
     for ext, conv in models.items():
-        cur -= (len(conv) + 2047) // 2048
+        cur -= max(1, (len(conv) + 2047) // 2048)
         model_ext[ext] = cur
+    for item in into:
+        cur -= max(1, (len(item[2]) + 2047) // 2048)
+        item[3] = cur
     plan = []   # (rel, [(name, data, ext)], {table_index: dir_lba})
     for rel, files in adds:
         flist = []
@@ -249,6 +269,18 @@ def main():
                 s_[i + 2:i + 10] = struct.pack('<I', ne) + struct.pack('>I', ne)
                 s_[i + 10:i + 18] = struct.pack('<I', ns) + struct.pack('>I', ns)
 
+    # new files in existing folders: a record in the last sector of the folder's table
+    for rel, name, data, ext in into:
+        for k in range(max(1, (len(data) + 2047) // 2048)):
+            write_sector(ext + k, data[k * 2048:(k + 1) * 2048])
+        for vd, dec, enc in vds:
+            p_ext, p_size = lookup(vd, dec, rel)
+            s_ = get_sec(p_ext + (p_size + 2047) // 2048 - 1); j = 0
+            while j < 2048 and s_[j]: j += s_[j]
+            r = rec(enc(name + ';1'), ext, len(data), False, bytes(d[off(p_ext) + 18:off(p_ext) + 25]))
+            if j + len(r) > 2048: sys.exit(f"No room for another file in '{rel}'. Replace an existing one instead.")
+            s_[j:j + len(r)] = r
+
     # new directories
     for rel, flist, dirl in plan:
         leaf = rel.rsplit('/', 1)[-1]
@@ -276,8 +308,12 @@ def main():
     print(f"1ST_READ.BIN {boot_size} -> {len(boot)} bytes")
     for rel, flist, _ in plan:
         print(f"Added {rel}/: " + ', '.join(n for n, _, _ in flist))
-    if models:
-        print(f"Converted {len(models)} 3D models to the current format")
+    for rel, name, data, ext in into:
+        print(f"Added {rel}/{name}")
+    if replaced:
+        print(f"Replaced {len(replaced)} files")
+    if len(models) > len(replaced):
+        print(f"Converted {len(models) - len(replaced)} 3D models to the current format")
 
 if __name__ == '__main__':
     main()

@@ -121,3 +121,31 @@ jobs:
         with:
           name: driving-strikers-dreamcast
           path: out/
+
+  windows-patcher:
+    needs: dreamcast
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: driving-strikers-dreamcast
+          path: art
+      - name: Build the patcher
+        run: |
+          pip install pyinstaller
+          pyinstaller --onefile --windowed --name "Driving Strikers DC99 Patcher" \
+            --paths tools --add-data "$PWD/art/1ST_READ.BIN;." --add-data "$PWD/art/disc;disc" \
+            tools/patcher/dc99_patcher.py
+          "./dist/Driving Strikers DC99 Patcher.exe" --check
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-patcher
+          path: dist/
