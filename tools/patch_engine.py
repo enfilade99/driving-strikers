@@ -963,3 +963,61 @@ extern "C" int dc99ALShare(unsigned buffer, unsigned key, unsigned offset, int b
 """ + t[i:]
 open(R + "loaders/wav_loader.cpp", "w").write(t)
 print("patched wav_loader.cpp")
+
+
+# ---- DC99: housekeeping that ran every frame (Dec 23, from the cycle profile) ----
+# Visited every material and texture (copying a shared_ptr each) to call empty functions.
+sub(R + "asset_manager.cpp", [
+    ("void AssetManager::update(float dt) {\n",
+     "void AssetManager::update(float dt) {\n#ifdef __DREAMCAST__\n    (void) dt; return;   /* DC99: Material::update and Texture::update do nothing */\n#endif\n"),
+])
+# Looking for unused assets: 4 times a second is plenty. Scene changes still ask directly.
+sub(R + "application.cpp", [
+    ("        asset_manager_->run_garbage_collection();\n",
+     "        static int dc99_gc = 0;\n        if(++dc99_gc >= 15) {\n            dc99_gc = 0;\n            asset_manager_->run_garbage_collection();\n        }\n"),
+])
+# Button states were looked up by name several times per input per frame.
+sub(R + "input/input_manager.h", [
+    ("    std::unordered_map<std::string, bool> axis_states_;\n",
+     "    std::unordered_map<std::string, bool> axis_states_;\n"
+     "    /* DC99: addresses inside the two maps above (these never move) */\n"
+     "    std::vector<std::pair<bool*, bool*>> dc99_states_;\n"
+     "    std::vector<std::pair<InputAxis*, bool*>> dc99_axes_;\n"),
+])
+sub(R + "input/input_manager.cpp", [
+    ("    for(auto& it: axis_states_) {\n        prev_axis_states_[it.first] = it.second;\n        it.second = false;\n    }\n",
+     """    /* DC99: look the names up only when the set of inputs changed */
+    bool dc99_same = dc99_axes_.size() == axises_.size();
+    if(dc99_same) {
+        std::size_t n = 0;
+        for(auto& axis: axises_) {
+            if(dc99_axes_[n++].first != axis.second.get()) { dc99_same = false; break; }
+        }
+    }
+    if(!dc99_same) {
+        dc99_axes_.clear();
+        dc99_states_.clear();
+        for(auto& axis: axises_) dc99_axes_.push_back(std::make_pair(axis.second.get(), &axis_states_[axis.first]));
+        for(auto& it: axis_states_) dc99_states_.push_back(std::make_pair(&it.second, &prev_axis_states_[it.first]));
+    }
+    for(auto& it: dc99_states_) {
+        *it.second = *it.first;
+        *it.first = false;
+    }
+    std::size_t dc99_n = 0;
+"""),
+    ("        const auto& name = axis.first;\n\n        bool new_state = false;\n", "        bool new_state = false;\n"),
+    ("        axis_states_[name] = axis_states_[name] || new_state;\n",
+     "        bool* dc99_state = dc99_axes_[dc99_n++].second;\n        *dc99_state = *dc99_state || new_state;\n"),
+])
+# The mixer thread looked at all 256 sound slots 200 times a second.
+sub(al + "/source.c", [
+    ("            sources[c++] = s[i].name = i + 1;\n",
+     "            sources[c++] = s[i].name = i + 1;\n            if(i + 1 > dc99_src_top) dc99_src_top = i + 1;\n"),
+    ('#include "private.h"\n', '#include "private.h"\n\nint dc99_src_top = 0;   /* DC99: highest source slot used so far */\n'),
+])
+sub(al + "/context.c", [
+    ("                for(int j = 0; j < MAX_SOURCES_PER_CONTEXT; ++j) {\n",
+     "                for(int j = 0; j < dc99_src_top; ++j) {\n"),
+    ('#include "private.h"\n', '#include "private.h"\n\nextern int dc99_src_top;\n'),
+])
