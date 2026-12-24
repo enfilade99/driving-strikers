@@ -1716,6 +1716,14 @@ void GameScene::update(float dt) {
         return;
     }
 
+    if(leave_in_) {
+        if(--leave_in_ == 0) {
+            leave_in_ = 1 << 30;    /* never twice */
+            leave_match();
+        }
+        return;
+    }
+
     if(handle_message_box_input()) {
         return;
     }
@@ -2938,7 +2946,21 @@ static inline LobbyMode game_type_to_lobby_mode(GameType t) {
     }
 }
 
+/* DC99: loading the menus takes a few seconds with the last picture still up. Say so */
 void GameScene::quit_match() {
+    if(leave_in_) return;
+    leave_in_ = 3;
+
+    auto label = overlay_->ui->new_widget_as_label(_T("LOADING"));
+    label->set_font("Kanit", 30 * ui_scale(), smlt::FONT_WEIGHT_BLACK, smlt::FONT_STYLE_ITALIC);
+    label->set_anchor_point(1.0f, 0.0f);
+    label->set_text_colour(smlt::Colour::WHITE);
+    label->set_background_colour(smlt::Colour(0.0f, 0.0f, 0.0f, 0.75f));
+    label->set_padding(12, 12, 2, 2);
+    label->move_to(window->width() - 24 * ui_scale(), 24 * ui_scale());
+}
+
+void GameScene::leave_match() {
     // make sure any of our fiddling with the time scale is reverted
     app->time_keeper->set_time_scale(1.0f);
 

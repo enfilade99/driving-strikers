@@ -570,6 +570,9 @@ private:
     smlt::ui::Label* camera_label_ = nullptr;
     void update_camera_label();
 
+    int leave_in_ = 0;      /* frames until leave_match(), so the LOADING text gets drawn first */
+    void leave_match();
+
     std::shared_ptr<LevelState> level_state_;
 
     smlt::ActorPtr ball_explode_ring_;
