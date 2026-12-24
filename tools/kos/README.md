@@ -1,0 +1,11 @@
+# KallistiOS network fixes
+
+By **Cypress** (github.com/cypressru), from [POPSurf](https://github.com/cypressru/POPSurf)
+(`dc99/kos-patches`, 0BSD) and used with his permission. His README there explains each one.
+
+The GitHub build applies these to the KallistiOS inside `kazade/dreamcast-sdk` and rebuilds it.
+02, 03 and 04 are his files unchanged. 01 is his patch moved to our slightly older KallistiOS (May 2026):
+
+- Kept: TCP resend timer, TCP window start values, modem DSP timeout (console freeze), keyboard attach.
+- Left out: the BBA send fix (that bug came with a later KallistiOS), the poll() change (needs newer code),
+  and the disc-reading change (not network).

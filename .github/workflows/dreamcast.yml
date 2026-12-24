@@ -28,6 +28,18 @@ jobs:
           sh-elf-gcc --version | head -1
           git -C "$KOS_BASE" log -1 --format='KOS %h %ad' --date=short 2>/dev/null || echo "KOS_BASE=$KOS_BASE"
 
+      - name: Patch and rebuild KallistiOS (Cypress's network fixes)
+        run: |
+          source /etc/bash.bashrc
+          cd "$KOS_BASE"
+          git config --global --add safe.directory "$KOS_BASE"
+          git status --short | head -20
+          for p in "$GITHUB_WORKSPACE"/tools/kos/*.patch; do echo "$p"; git apply --verbose "$p"; done
+          make -j"$(nproc)" > /tmp/kos.log 2>&1 || { tail -40 /tmp/kos.log; exit 1; }
+          ls -l lib/dreamcast/libkallisti.a addons/lib/dreamcast/libppp.a
+          # proof that the new code is in the libraries
+          sh-elf-nm addons/lib/dreamcast/libppp.a | grep _ppp_tx_lock
+
       - name: Get Simulant engine (legacy)
         run: |
           command -v git >/dev/null || dnf install -y git

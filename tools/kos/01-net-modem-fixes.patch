@@ -1,0 +1,138 @@
+diff --git a/kernel/arch/dreamcast/hardware/maple/keyboard.c b/kernel/arch/dreamcast/hardware/maple/keyboard.c
+index 8d56b59d..8c1fe5f1 100644
+--- a/kernel/arch/dreamcast/hardware/maple/keyboard.c
++++ b/kernel/arch/dreamcast/hardware/maple/keyboard.c
+@@ -796,7 +796,7 @@ static int kbd_attach(maple_driver_t *drv, maple_device_t *dev) {
+     }
+ 
+     /* Zero out private state data */
+-    memset(state + sizeof(kbd_state_t), 0,
++    memset(state + 1, 0,
+             sizeof(kbd_state_private_t) - sizeof(kbd_state_t));
+ 
+     return 0;
+diff --git a/kernel/arch/dreamcast/hardware/modem/modem.c b/kernel/arch/dreamcast/hardware/modem/modem.c
+index f71146d6..2c386156 100644
+--- a/kernel/arch/dreamcast/hardware/modem/modem.c
++++ b/kernel/arch/dreamcast/hardware/modem/modem.c
+@@ -14,6 +14,19 @@
+ #include "dc/modem/modem.h"
+ #include "mintern.h"
+ 
++/* WoWDC local: the DSP memory-access handshake (MEACC) can fail to clear on
++   a degrading line. dspRead16 runs from the modem IRQ (EQM monitor), so the
++   unbounded spin froze the whole console. Give up after 2 ms. */
++static int dspWaitMeacc(void) {
++    uint64_t start = timer_us_gettime64();
++
++    while(modemRead(REGLOC(0x1D)) & 0x80)
++        if(timer_us_gettime64() - start > 2000)
++            return 0;
++
++    return 1;
++}
++
+ #define MODEM_TIMEOUT_MS 215
+ 
+ void modemHardReset(void);
+@@ -853,7 +866,7 @@ int dspWrite8(unsigned char meaddl, unsigned char meaddh,
+ 
+     /* MEACC is cleared and NEWS is set when the write completes */
+     /* Put some sort of timeout here instead */
+-    while(modemRead(REGLOC(0x1D)) & 0x80);
++    (void)dspWaitMeacc();
+ 
+     /* Clear MEMW now because only 8 bits of data is being written */
+     modemClearBits(REGLOC(0x1D), 0x20);
+@@ -891,7 +904,7 @@ int dspWrite16(unsigned char meaddl, unsigned char meaddh,
+     modemSetBits(REGLOC(0x1D), 0x80);
+ 
+     /* Wait for the write to complete */
+-    while(modemRead(REGLOC(0x1D)) & 0x80);
++    (void)dspWaitMeacc();
+ 
+     /* Clear MEMW to tell the MDP that no more data is to be written */
+     modemClearBits(REGLOC(0x1D), 0x20);
+@@ -932,7 +945,7 @@ int dspWrite16x2(unsigned char meaddl1, unsigned char meaddh1,
+     modemSetBits(REGLOC(0x1D), 0x80);
+ 
+     /* Put some sort of timeout here instead */
+-    while(modemRead(REGLOC(0x1D)) & 0x80);
++    (void)dspWaitMeacc();
+ 
+     /*************************************
+      * Write the second byte into memory *
+@@ -961,7 +974,7 @@ int dspWrite16x2(unsigned char meaddl1, unsigned char meaddh1,
+     /* Set MEMACC. This tells the DSP that the data is ready to be written */
+     modemSetBits(REGLOC(0x1D), 0x80);
+ 
+-    while(modemRead(REGLOC(0x1D)) & 0x80);
++    (void)dspWaitMeacc();
+ 
+     /* Clear MEMW because the 2 bytes of data have been written */
+     modemClearBits(REGLOC(0x1D), 0x20);
+@@ -992,8 +1005,8 @@ unsigned char dspRead8(unsigned char meaddl, unsigned char meaddh) {
+     modemSetBits(REGLOC(0x1D), 0x80);
+ 
+     /* Wait for the MEACC bit to be cleared */
+-    /* Put a timeout or something here instead */
+-    while(modemRead(REGLOC(0x1D)) & 0x80);
++    if(!dspWaitMeacc())
++        return 0;
+ 
+     /* Return the data that's in the MEDAL register */
+     return modemRead(REGLOC(0x18));
+diff --git a/kernel/net/net_tcp.c b/kernel/net/net_tcp.c
+index c5e1fb08..bfe3dd2f 100644
+--- a/kernel/net/net_tcp.c
++++ b/kernel/net/net_tcp.c
+@@ -2196,6 +2196,13 @@ static void tcp_send_data(struct tcp_sock *sock, int resend) {
+     uint16_t cs;
+     uint8_t *sb, *buf;
+     uint32_t seq, unacked, head;
++    /* Retransmission timer (RFC 6298 5.1): start it when nothing was in
++       flight, restart it on a retransmission, and otherwise leave it
++       running. Restarting it on every new send meant a sender writing more
++       often than once per RTO never retransmitted a lost segment: the peer
++       waited for the hole while the stream kept growing behind it until the
++       send buffer filled. */
++    int restart_timer = resend || sock->data.snd.nxt == sock->data.snd.una;
+ 
+     if(!resend) {
+         seq = sock->data.snd.nxt;
+@@ -2265,7 +2272,9 @@ static void tcp_send_data(struct tcp_sock *sock, int resend) {
+                       &sock->remote_addr.sin6_addr);
+     }
+ 
+-    sock->data.timer = timer_ms_gettime64();
++    if(restart_timer)
++        sock->data.timer = timer_ms_gettime64();
++
+     sock->data.sndbuf_head = head;
+     sock->data.snd.nxt = seq;
+ }
+@@ -2497,6 +2506,11 @@ static int synsent_pkt(netif_t *src, const struct in6_addr *srca,
+ 
+         s->data.snd.mss = mss > 1460 ? 1460 : mss;
+         s->data.snd.wnd = htons(tcp->wnd);
++        /* SND.WL1/WL2 <- SEG.SEQ/SEG.ACK (RFC 793). Left at 0, a peer ISN in
++           the upper half of the sequence space made every later window
++           update fail the SEQ_LT(wl1, seq) test. */
++        s->data.snd.wl1 = seq;
++        s->data.snd.wl2 = ack;
+ 
+         if(gotack) {
+             s->data.snd.una = ack;
+@@ -2701,6 +2715,12 @@ static int process_pkt(netif_t *src, const struct in6_addr *srca,
+         __poll_event_trigger(s->sock, POLLWRNORM | POLLWRBAND);
+         cond_signal(&s->data.send_cv);
+ 
++        /* New data acknowledged: restart the retransmission timer for what
++           is still outstanding (RFC 6298 5.3). */
++        if(s->state == TCP_STATE_ESTABLISHED ||
++                s->state == TCP_STATE_CLOSE_WAIT)
++            s->data.timer = timer_ms_gettime64();
++
+         if(s->data.sndbuf_acked >= s->sndbuf_sz)
+             s->data.sndbuf_acked -= s->sndbuf_sz;
+ 
