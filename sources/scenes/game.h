@@ -106,6 +106,7 @@ struct SnapshotBuffer {
     }
 
     std::size_t count() const { return count_; }
+    uint32_t dry = 0;   /* DC99: frames with no newer snapshot to move towards */
 
 private:
     Entry entries_[BUFFER_SIZE];
@@ -327,6 +328,9 @@ private:
      * the time of the snapshot in seconds relative to the game
      * activation */
     float snapshot_time_ = 0.0f;
+    float playback_delay_ = 3.0f / 22.0f;   /* DC99 */
+    float late_peak_ = 0.0f;
+    void update_playback_delay(float dt);
     SnapshotBuffer snapshot_buffer_;
 
     /** Returns the time in seconds that this snapshot is from the start

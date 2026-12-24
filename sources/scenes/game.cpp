@@ -1854,8 +1854,11 @@ void GameScene::update(float dt) {
                      dc99_ms[0], dc99_ms[1], dc99_ms[2], dc99_ms[3], dc99_ms[4], dc99_bake_ms);
             if(is_client()) {   /* DC99: in online matches show the connection instead */
                 int lost = net_.expected > net_.got ? int(100.0f * float(net_.expected - net_.got) / float(net_.expected) + 0.5f) : 0;
-                snprintf(buf, sizeof(buf), "ping %d ms (worst %d)  lost %d%%  longest gap %d ms",
-                         int(net_.ping_ms + 0.5f), int(net_.worst_ping_ms + 0.5f), lost, int(net_.worst_gap_ms + 0.5f));
+                snprintf(buf, sizeof(buf), "ping %d (worst %d)  lost %d%%  gap %d  buffer %d  dry %u",
+                         int(net_.ping_ms + 0.5f), int(net_.worst_ping_ms + 0.5f), lost, int(net_.worst_gap_ms + 0.5f),
+                         int(playback_delay_ * 1000.0f), (unsigned) snapshot_buffer_.dry);
+                printf("DC99NET %s\n", buf);
+                snapshot_buffer_.dry = 0;
                 net_.worst_ping_ms = net_.worst_gap_ms = 0.0f;
                 net_.expected = net_.got = 0;
             }
@@ -1907,7 +1910,8 @@ void GameScene::update(float dt) {
         handle_client_messages();
 
         /* Interpolate towards the snapshot */
-        auto st = snapshot_time_ - (3 * NETWORK_SNAPSHOT_RATE);
+        update_playback_delay(dt);
+        auto st = snapshot_time_ - playback_delay_;
         auto snapshots = snapshot_buffer_.target_snapshots(st);
         if(snapshots.first) {
             apply_snapshot(*snapshots.first, *snapshots.second, st);
@@ -2280,6 +2284,8 @@ void GameScene::handle_client_messages() {
                 /* If we received a later snapshot time that we had, then align
                  * our snapshot time with it */
                 auto st = snapshot_time(msg);
+                /* DC99: how late did this one arrive, compared with the quickest we've seen? */
+                late_peak_ = std::max(late_peak_, std::min(snapshot_time_ - st, 1.0f));
                 if(st > snapshot_time_) {
                     snapshot_time_ = st;
                 }
@@ -2632,6 +2638,22 @@ bool GameScene::update_dedicated(float dt) {
         }
     }
     return true;
+}
+
+/* DC99: other players are shown slightly in the past so there is always a newer position to move
+ * towards. Retail always used 136 ms: too short on a modem (stutter), longer than needed on a BBA (lag).
+ * This follows how unevenly the updates really arrive, and changes slowly enough not to be seen. */
+void GameScene::update_playback_delay(float dt) {
+    late_peak_ = std::max(0.0f, late_peak_ - 0.015f * dt);   /* forget a bad patch over some seconds */
+    snapshot_time_ -= 0.002f * dt;                           /* let the clocks drift back together */
+
+    const float target = smlt::clamp(late_peak_ + 1.3f * NETWORK_SNAPSHOT_RATE,
+                                     1.5f * NETWORK_SNAPSHOT_RATE, 10.0f * NETWORK_SNAPSHOT_RATE);
+    if(playback_delay_ < target) {
+        playback_delay_ = std::min(target, playback_delay_ + 0.25f * dt);
+    } else {
+        playback_delay_ = std::max(target, playback_delay_ - 0.05f * dt);
+    }
 }
 
 /* DC99: connection numbers for the on-screen readout */
@@ -4185,7 +4207,7 @@ std::pair<const netmsg::SnapshotMessage*, const netmsg::SnapshotMessage*> Snapsh
         i = (i - 1) % BUFFER_SIZE;
     }
 
-    S_ERROR("Falling back to head snapshot as no buffer available!");
+    ++dry;   /* DC99: nothing newer to move towards (was a log line every frame) */
 
     auto rhs = &entries_[current_];
     auto lhs = &entries_[(current_ - 1) % BUFFER_SIZE];
