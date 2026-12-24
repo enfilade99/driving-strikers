@@ -43,30 +43,20 @@ public:
 private:
     enum AuthCodeStatus {
         AUTH_CODE_STATUS_READY,
-        AUTH_CODE_STATUS_WAITING,
         AUTH_CODE_STATUS_FAILED
     };
 
     bool signin_link_generated_ = false;
     smlt::Promise<AuthCodeStatus> signed_in_already_;
 
-    smlt::ui::Image* title_ = nullptr;
-    smlt::ui::Label* description_ = nullptr;
+    smlt::ui::Label* title_ = nullptr;
     smlt::ui::Label* url_ = nullptr;
-    std::string code_;
-
-    smlt::TexturePtr qr_code_image_;
-    smlt::ui::Image* qr_code_ = nullptr;
 
     void build_menu_widgets();
 
-    smlt::optional<std::string> fetch_token();
-    void check_token(float dt);
     bool refresh_auth_token();
 
-    float time_since_last_check_ = 0.0f;
-
-    AuthCodeStatus generate_auth_code(std::string* auth_code);
+    AuthCodeStatus generate_auth_code();
 };
 
 

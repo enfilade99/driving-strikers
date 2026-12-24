@@ -33,7 +33,7 @@ std::vector<Club> load_clubs() {
     auto YELLOW = smlt::Colour::from_bytes(255, 218, 44, 255);
     auto ORANGE = smlt::Colour(1.0f, 0.5f, 0.0f, 1.0f);
 
-#if defined(__DREAMCAST__)
+#if defined(__DREAMCAST__) || defined(DC99_SERVER)
     std::string ext = ".dtex";
 #else
     std::string ext = ".png";

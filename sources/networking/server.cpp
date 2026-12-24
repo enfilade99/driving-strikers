@@ -88,7 +88,8 @@ void Server::stop() {
 bool Server::send(MessageTypeID id, const NetworkStream &data, ClientID client) {
     smlt::thread::Lock<smlt::thread::RecursiveMutex> lock(clients_mutex_);
 
-    if(client >= (int) clients_.size()) {
+    /* DC99: ids are slots, not positions. Slot 2 is valid even when only one player is left */
+    if(client != -1 && !clients_.count(client)) {
         return false;
     }
 
@@ -218,6 +219,11 @@ void Server::update(uint64_t network_time) {
 
                 if (!packet) {
                     break;
+                }
+
+                if(packet_bytes < 2) {
+                    netcode_server_free_packet(netcode_server_, packet);
+                    continue;
                 }
 
                 /* First two bytes of the packet will be the message ID */

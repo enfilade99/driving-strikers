@@ -22,6 +22,7 @@
 #include "../options.h"
 #include "config.h"
 #include "../constants.h"
+#include "../networking/netcode/netcode.h"
 
 #define NETWORK_PORT 30099
 
@@ -72,28 +73,44 @@ smlt::optional<smlt::JSONIterator> make_json_request(Options* opts, smlt::SceneM
     return json;
 }
 
-static std::string json_array_to_string(smlt::JSONIterator array) {
-    std::string ret = "";
-    for(std::size_t i = 0; i < array->size(); ++i) {
-        auto maybe_c = array[i]->to_int();
-        assert(maybe_c);
-        if(maybe_c) {
-            ret += char(maybe_c.value());
-        }
+/* DC99: ask the server for a new room; whoever makes it joins first and becomes its leader */
+int64_t SessionListScene::create_room() {
+    auto opts = get_options();
+    auto resp = smlt::http::post(
+        _F("{0}://{1}/ds/rooms").format(opts->protocol(), opts->domain),
+        smlt::http::QueryParams(), std::string("{}"),
+        smlt::http::Headers({{"X-Reality-Jump-Token", opts->auth_token}, {"Content-Type", "application/json"}}),
+        smlt::http::RequestSettings()
+    );
+    if(resp.second != smlt::http::HTTP_NO_ERROR || resp.first.status_code != 200) {
+        S_ERROR("Couldn't create a room: {0}/{1}", resp.second, resp.first.status_code);
+        return -1;
     }
+    return smlt::json_parse(resp.first.content)["id"]->to_int().value_or(-1);
+}
 
-    return ret;
+void SessionListScene::host_room() {
+    if(is_joining_session()) return;
+
+    message_box(_T("Just a moment... \nYour game is being created!"), "", MESSAGE_BOX_TYPE_MODAL);
+
+    fetch_token_promise_ = smlt::cr_async([=]() -> std::string {
+        smlt::cr_yield();   /* let the message show first */
+        auto id = create_room();
+        if(id > -1) {
+            auto token = fetch_connect_token(id);
+            if(token) return token.value();
+        }
+        message_box(_T("Failed to create an online session"), "", MESSAGE_BOX_TYPE_OK);
+        return "";
+    });
 }
 
 smlt::optional<std::string> SessionListScene::fetch_connect_token(const uint64_t session_id) {
     auto opts = get_options();
-    std::string url = _F("{0}://strikers.{1}/api/v1/games/driving-strikers/sessions/{2}/join/").format(
+    std::string url = _F("{0}://{1}/ds/rooms/{2}/join").format(
         opts->protocol(),
         opts->domain, session_id
-    );
-
-    auto payload = _F("{\"user_data\": \"{0}\"}").format(
-        opts->username.encode()
     );
 
     smlt::http::QueryParams params;
@@ -102,7 +119,7 @@ smlt::optional<std::string> SessionListScene::fetch_connect_token(const uint64_t
         {"Content-Type", "application/json"}
     });
 
-    auto resp = smlt::http::post(url, params, payload, headers, smlt::http::RequestSettings());
+    auto resp = smlt::http::post(url, params, std::string("{}"), headers, smlt::http::RequestSettings());
 
     if(resp.second != smlt::http::HTTP_NO_ERROR) {
         S_ERROR("Error fetching connect token");
@@ -121,9 +138,13 @@ smlt::optional<std::string> SessionListScene::fetch_connect_token(const uint64_t
         return smlt::optional<std::string>();
     }
 
-    S_INFO("Parsing: {0}\n", response_content.c_str());
-    auto json = smlt::json_parse(response_content);
-    return json_array_to_string(json["connect_token"]);
+    /* DC99: the token comes as plain bytes with the empty end cut off (1 KB instead of ~8 KB of text) */
+    if(response_content.size() < 1024 || response_content.size() > NETCODE_CONNECT_TOKEN_BYTES) {
+        S_ERROR("Connect token is the wrong size: {0}", response_content.size());
+        return smlt::optional<std::string>();
+    }
+    response_content.resize(NETCODE_CONNECT_TOKEN_BYTES, '\0');
+    return response_content;
 }
 
 void SessionListScene::join_session(uint64_t id) {
@@ -162,22 +183,7 @@ void SessionListScene::load() {
         MenuAction{'L', "<", "LTrigger", [&]() {}},
         MenuAction{'R', ">", "RTrigger", [&]() {}},
         MenuAction{'Y', _T("HOST"), "Y", [&](){
-            message_box(_T("Just a moment... \nYour game is being created!"), "", MESSAGE_BOX_TYPE_MODAL);
-
-            /* We want to show the message box for at least one frame before we activate the lobby scene
-             * this is because loading will stall on some platforms and without it we get no feedback that
-             * anything is happening. This signal simply gets called twice then disconnects */
-            auto conn = std::make_shared<smlt::sig::Connection>();
-            *conn = smlt::get_app()->signal_post_coroutines().connect([=]() {
-                static bool done = false;
-                if(!done) {
-                    done = true;
-                    return;
-                }
-
-                transition_activate("game_lobby", LOBBY_MODE_PUBLIC_SERVER);
-                conn->disconnect();
-           });
+            host_room();
         }},
         MenuAction{'A', _T("JOIN"), "Fire1", [&](){
             if(!game_frame_) {
@@ -224,7 +230,7 @@ static unicode format_name(const unicode& name) {
 void SessionListScene::fetch_game_list() {
     fetch_promise_ = smlt::cr_async([=]() -> bool {
         auto opts = get_options();
-        std::string url = _F("{0}://strikers.{1}/api/v1/games/driving-strikers/sessions/?page={2}&protocol_id={3}").format(
+        std::string url = _F("{0}://{1}/ds/rooms?page={2}&protocol_id={3}").format(
             opts->protocol(), opts->domain, page_number_ + 1, ONLINE_PROTOCOL_ID
         );
 
@@ -528,7 +534,6 @@ void SessionListScene::update(float dt) {
         } else {
             S_ERROR("Received empty token");
             fetch_token_promise_ = smlt::Promise<std::string>();
-            cancel_message_box();
         }
     }
 

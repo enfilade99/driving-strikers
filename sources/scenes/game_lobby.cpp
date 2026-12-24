@@ -340,11 +340,16 @@ void GameLobbyScene::load() {
 
     MEMORY_CHECKPOINT();
 
+    build_actions(lobby_mode_ == LOBBY_MODE_PUBLIC_SERVER || lobby_mode_ == LOBBY_MODE_SERVER);
+    MEMORY_CHECKPOINT();
+}
+
+void GameLobbyScene::build_actions(bool can_choose) {
     std::vector<MenuAction> actions;
 
     actions.push_back(MenuAction{'X', _T("CHAT"), "X", std::bind(&GameLobbyScene::on_chat, this)});
 
-    if(lobby_mode_ == LOBBY_MODE_PUBLIC_SERVER || lobby_mode_ == LOBBY_MODE_SERVER) {
+    if(can_choose) {
         actions.push_back(MenuAction{'Y', _T("PLAY!"), "Y", [&](){}});
         actions.push_back(MenuAction{'A', _T("CHANGE"), "Fire1", [&](){}});
     }
@@ -370,7 +375,6 @@ void GameLobbyScene::load() {
      }});
 
     set_menu_actions(actions);
-    MEMORY_CHECKPOINT();
 }
 
 void GameLobbyScene::on_chat_done(const unicode& text) {
@@ -981,6 +985,9 @@ void GameLobbyScene::update(float dt) {
         if(nm->has_client()) {
             /* We're a client, we just need to watch for config changes */
             handle_messages_from_server();
+            if(leader_ && lobby_state_ == LOBBY_STATE_CONNECTED) {
+                update_leader(dt, chat_active);
+            }
         } else if(nm->has_server()) {
 
             // Regular game config syncing
@@ -988,34 +995,7 @@ void GameLobbyScene::update(float dt) {
 
             handle_messages_from_clients();
 
-            if(!chat_active && input->axis_was_pressed("Vertical")) {
-                auto v = input->axis_value("Vertical");
-                if(v < -JOY_SENSITIVITY) {
-                    stadium_chooser_->focused_in_chain()->focus_next_in_chain();
-                } else if(v > JOY_SENSITIVITY) {
-                    stadium_chooser_->focused_in_chain()->focus_previous_in_chain();
-                }
-            }
-
-            /* Handle cycling the options for the focused row */
-            if(!chat_active && input->axis_was_pressed("Fire1")) {
-                smlt::ui::Widget* focused_widget = stadium_chooser_->focused_in_chain();
-                smlt::ui::Frame* focused = dynamic_cast<smlt::ui::Frame*>(focused_widget);
-                if(focused) {
-                    const auto& choices = widget_choices_.at(focused);
-                    smlt::ui::Widget* child = (focused->packed_children().empty()) ? nullptr : focused->packed_children().at(1);
-                    if(child) {
-                        auto text = child->text();
-                        auto index = std::distance(choices.begin(), std::find(choices.begin(), choices.end(), text.encode()));
-                        index = (index + 1) % choices.size();
-                        text = choices.at(index);
-                        child->set_text(text);
-                        on_game_config_changed();
-                        update_match_type();
-                        rebuild_player_labels();
-                    }
-                }
-            }
+            if(!chat_active) update_settings_choosers();
 
             if(button_is_visible('Y') && input->axis_was_pressed("Y")) {
                 hide_buttons();
@@ -1085,16 +1065,128 @@ void GameLobbyScene::update(float dt) {
     }
 }
 
+/* Up/down picks a setting, A cycles it */
+void GameLobbyScene::update_settings_choosers() {
+    if(input->axis_was_pressed("Vertical")) {
+        auto v = input->axis_value("Vertical");
+        if(v < -JOY_SENSITIVITY) {
+            stadium_chooser_->focused_in_chain()->focus_next_in_chain();
+        } else if(v > JOY_SENSITIVITY) {
+            stadium_chooser_->focused_in_chain()->focus_previous_in_chain();
+        }
+    }
+
+    /* Handle cycling the options for the focused row */
+    if(input->axis_was_pressed("Fire1")) {
+        smlt::ui::Widget* focused_widget = stadium_chooser_->focused_in_chain();
+        smlt::ui::Frame* focused = dynamic_cast<smlt::ui::Frame*>(focused_widget);
+        if(focused) {
+            const auto& choices = widget_choices_.at(focused);
+            smlt::ui::Widget* child = (focused->packed_children().empty()) ? nullptr : focused->packed_children().at(1);
+            if(child) {
+                auto text = child->text();
+                auto index = std::distance(choices.begin(), std::find(choices.begin(), choices.end(), text.encode()));
+                index = (index + 1) % choices.size();
+                text = choices.at(index);
+                child->set_text(text);
+                on_game_config_changed();
+                if(leader_) send_lobby_command(false);
+                update_match_type();
+                rebuild_player_labels();
+            }
+        }
+    }
+}
+
+/* ---- DC99: being the leader of a match-server room ---- */
+
+int GameLobbyScene::wanted_car_count() const {
+    return match_type_chooser_->packed_children().back()->text() == _T("2 Cars") ? 2 : 4;
+}
+
+void GameLobbyScene::on_leader_changed() {
+    title_->set_text(leader_ ? _T("HOST GAME") : _T("JOIN GAME"));
+    build_actions(leader_);
+    command_pending_ = starting_ = false;
+
+    auto highlight = smlt::Colour(0.5, 0.5f, 0.5f, 0.25f);
+    for(smlt::ui::Frame* widget: {stadium_chooser_, home_team_chooser_, away_team_chooser_, match_type_chooser_}) {
+        widget->set_background_colour(smlt::Colour::NONE);
+        if(leader_) {
+            widget->signal_focused().connect([=]() { widget->set_background_colour(highlight); });
+            widget->signal_blurred().connect([=]() { widget->set_background_colour(smlt::Colour::NONE); });
+        }
+    }
+    if(leader_) stadium_chooser_->focus();
+}
+
+void GameLobbyScene::send_lobby_command(bool start) {
+    netmsg::LobbyCommandMessage msg;
+    auto text = [](smlt::ui::Frame* f) { return f->packed_children().back()->text().encode(); };
+    auto initials = [&](smlt::ui::Frame* f, uint8_t* out) {
+        for(auto& c: load_clubs()) {
+            if(c.name.str() == text(f)) std::memcpy(out, c.initials.c_str(), 3);
+        }
+    };
+    std::strncpy((char*) msg.stadium_name, text(stadium_chooser_).c_str(), 31);
+    initials(home_team_chooser_, msg.home_team);
+    initials(away_team_chooser_, msg.away_team);
+    msg.car_count = wanted_car_count();
+    msg.start_game = start;
+
+    config->network_manager->client()->send(netmsg::LobbyCommandMessage::MessageID, msg);
+    command_pending_ = true;
+    command_resend_ = 0.0f;
+}
+
+void GameLobbyScene::update_leader(float dt, bool chat_active) {
+    /* Packets can get lost: repeat until the server's settings match ours */
+    if(command_pending_) {
+        command_resend_ += dt;
+        if(command_resend_ > 0.4f) send_lobby_command(starting_);
+    }
+
+    if(chat_active || starting_) return;
+
+    update_settings_choosers();
+
+    if(button_is_visible('Y') && input->axis_was_pressed("Y")) {
+        hide_buttons();
+        message_box(_T("Ready to Play?"), "", MESSAGE_BOX_TYPE_YES_NO).then([=](const MessageBoxResult& result) {
+            if(result != MESSAGE_BOX_RESULT_OK) {
+                show_buttons();
+                return;
+            }
+            starting_ = true;
+            send_lobby_command(true);
+        });
+    }
+}
+
 void GameLobbyScene::unload() {
     client_connected_conn_.disconnect();
     client_disconnected_conn_.disconnect();
     disconnected_conn_.disconnect();
 }
 
-static smlt::network::NetworkStream concat(const smlt::network::NetworkStream& s1, const smlt::network::NetworkStream& s2) {
-    auto ret = s1;
-    ret.insert(ret.end(), s2.begin(), s2.end());
-    return ret;
+/* DC99: shared with the match server */
+template<typename Message>
+static void register_net_message(smlt::network::NetworkManager& nm) {
+    nm.serialization->register_serializer<Message>(&Message::serialize, &Message::deserialize);
+}
+
+void register_net_messages(smlt::network::NetworkManager& nm) {
+    register_net_message<netmsg::GameConfigMessage>(nm);
+    register_net_message<netmsg::SnapshotMessage>(nm);
+    register_net_message<netmsg::GameFinishedMessage>(nm);
+    register_net_message<netmsg::GameReadyMessage>(nm);
+    register_net_message<netmsg::ClientReadyMessage>(nm);
+    register_net_message<netmsg::ClientConfigMessage>(nm);
+    register_net_message<netmsg::ClientInputMessage>(nm);
+    register_net_message<netmsg::ChatMessage>(nm);
+    register_net_message<netmsg::ClientTeamChangeMessage>(nm);
+    register_net_message<netmsg::SoundEffectMessage>(nm);
+    register_net_message<netmsg::LobbyCommandMessage>(nm);
 }
 
 void GameLobbyScene::initialize_networking() {
@@ -1103,155 +1195,7 @@ void GameLobbyScene::initialize_networking() {
     config->network_manager = smlt::network::NetworkManager::create();
 
 
-    /* Register serializers */
-    config->network_manager->serialization->register_serializer<netmsg::GameConfigMessage>(
-        [](const netmsg::GameConfigMessage& msg) -> smlt::network::NetworkStream {
-            const uint8_t* stadium_name = (const uint8_t*) &msg.stadium_name;
-            const uint8_t* home_team = (const uint8_t*) &msg.home_team;
-            const uint8_t* away_team = (const uint8_t*) &msg.away_team;
-            const uint8_t* public_game = (const uint8_t*) &msg.public_game;
-            const uint8_t* player_count = (const uint8_t*) &msg.player_count;
-            const uint8_t* game_time_in_seconds = (const uint8_t*) &msg.game_time_in_seconds;
-            const uint8_t* player_client_ids = (const uint8_t*) msg.player_client_ids;
-            const uint8_t* player_name0 = (const uint8_t*) &msg.player_name0;
-            const uint8_t* player_name1 = (const uint8_t*) &msg.player_name1;
-            const uint8_t* player_name2 = (const uint8_t*) &msg.player_name2;
-            const uint8_t* player_name3 = (const uint8_t*) &msg.player_name3;
-            const uint8_t* player_platform0 = (const uint8_t*) &msg.player_platform0;
-            const uint8_t* player_platform1 = (const uint8_t*) &msg.player_platform1;
-            const uint8_t* player_platform2 = (const uint8_t*) &msg.player_platform2;
-            const uint8_t* player_platform3 = (const uint8_t*) &msg.player_platform3;
-            const uint8_t* player_team0 = (const uint8_t*) &msg.player_team0;
-            const uint8_t* player_team1 = (const uint8_t*) &msg.player_team1;
-            const uint8_t* player_team2 = (const uint8_t*) &msg.player_team2;
-            const uint8_t* player_team3 = (const uint8_t*) &msg.player_team3;
-            const uint8_t* start_game = (const uint8_t*) &msg.start_game;
-            const uint8_t* car_count = (const uint8_t*) &msg.car_count;
-
-            auto ret = smlt::network::NetworkStream(stadium_name, stadium_name + 32);
-            ret = concat(ret, smlt::network::NetworkStream(home_team, home_team + 3));
-            ret = concat(ret, smlt::network::NetworkStream(away_team, away_team + 3));
-            ret = concat(ret, smlt::network::NetworkStream(public_game, public_game + 1));
-            ret = concat(ret, smlt::network::NetworkStream(player_count, player_count + 1));
-            ret = concat(ret, smlt::network::NetworkStream(game_time_in_seconds, game_time_in_seconds + 2));
-
-            ret = concat(ret, smlt::network::NetworkStream(player_client_ids, player_client_ids + 4));
-
-            ret = concat(ret, smlt::network::NetworkStream(player_name0, player_name0 + 32));
-            ret = concat(ret, smlt::network::NetworkStream(player_name1, player_name1 + 32));
-            ret = concat(ret, smlt::network::NetworkStream(player_name2, player_name2 + 32));
-            ret = concat(ret, smlt::network::NetworkStream(player_name3, player_name3 + 32));
-
-            ret = concat(ret, smlt::network::NetworkStream(player_platform0, player_platform0 + 1));
-            ret = concat(ret, smlt::network::NetworkStream(player_platform1, player_platform1 + 1));
-            ret = concat(ret, smlt::network::NetworkStream(player_platform2, player_platform2 + 1));
-            ret = concat(ret, smlt::network::NetworkStream(player_platform3, player_platform3 + 1));
-
-            ret = concat(ret, smlt::network::NetworkStream(player_team0, player_team0 + 1));
-            ret = concat(ret, smlt::network::NetworkStream(player_team1, player_team1 + 1));
-            ret = concat(ret, smlt::network::NetworkStream(player_team2, player_team2 + 1));
-            ret = concat(ret, smlt::network::NetworkStream(player_team3, player_team3 + 1));
-
-            ret = concat(ret, smlt::network::NetworkStream(start_game, start_game + 1));
-            ret = concat(ret, smlt::network::NetworkStream(car_count, car_count + 1));
-            return ret;
-        },
-
-        [](const smlt::network::NetworkStream& stream) -> netmsg::GameConfigMessage {
-            netmsg::GameConfigMessage msg;
-
-            const char* ptr = (const char*) &stream[0];
-            std::strncpy((char*) msg.stadium_name, ptr, 32);
-            ptr += 32;
-
-            std::strncpy((char*) msg.home_team, ptr, 3);
-            ptr += 3;
-
-            std::strncpy((char*) msg.away_team, ptr, 3);
-            ptr += 3;
-
-            std::memcpy((char*) &msg.public_game, ptr++, 1);
-            std::memcpy((char*) &msg.player_count, ptr++, 1);
-
-            std::memcpy((char*) &msg.game_time_in_seconds, ptr, 2);
-            ptr += 2;
-
-            std::memcpy((char*) &msg.player_client_ids, ptr, 4);
-            ptr += 4;
-
-            std::strncpy((char*) msg.player_name0, ptr, 32);
-            ptr += 32;
-
-            std::strncpy((char*) msg.player_name1, ptr, 32);
-            ptr += 32;
-
-            std::strncpy((char*) msg.player_name2, ptr, 32);
-            ptr += 32;
-
-            std::strncpy((char*) msg.player_name3, ptr, 32);
-            ptr += 32;
-
-            std::memcpy((char*) &msg.player_platform0, ptr++, 1);
-            std::memcpy((char*) &msg.player_platform1, ptr++, 1);
-            std::memcpy((char*) &msg.player_platform2, ptr++, 1);
-            std::memcpy((char*) &msg.player_platform3, ptr++, 1);
-
-            std::strncpy((char*) &msg.player_team0, ptr++, 1);
-            std::strncpy((char*) &msg.player_team1, ptr++, 1);
-            std::strncpy((char*) &msg.player_team2, ptr++, 1);
-            std::strncpy((char*) &msg.player_team3, ptr++, 1);
-
-            std::memcpy((char*) &msg.start_game, ptr++, 1);
-            std::memcpy((char*) &msg.car_count, ptr++, 1);
-
-            return msg;
-        }
-    );
-
-    config->network_manager->serialization->register_serializer<netmsg::SnapshotMessage>(
-        &netmsg::SnapshotMessage::serialize,
-        &netmsg::SnapshotMessage::deserialize
-    );
-
-    config->network_manager->serialization->register_serializer<netmsg::GameFinishedMessage>(
-        &netmsg::GameFinishedMessage::serialize,
-        &netmsg::GameFinishedMessage::deserialize
-    );
-
-    config->network_manager->serialization->register_serializer<netmsg::GameReadyMessage>(
-        &netmsg::GameReadyMessage::serialize,
-        &netmsg::GameReadyMessage::deserialize
-    );
-
-    config->network_manager->serialization->register_serializer<netmsg::ClientReadyMessage>(
-        &netmsg::ClientReadyMessage::serialize,
-        &netmsg::ClientReadyMessage::deserialize
-    );
-
-    config->network_manager->serialization->register_serializer<netmsg::ClientConfigMessage>(
-        &netmsg::ClientConfigMessage::serialize,
-        &netmsg::ClientConfigMessage::deserialize
-    );
-
-    config->network_manager->serialization->register_serializer<netmsg::ClientInputMessage>(
-        &netmsg::ClientInputMessage::serialize,
-        &netmsg::ClientInputMessage::deserialize
-    );
-
-    config->network_manager->serialization->register_serializer<netmsg::ChatMessage>(
-        &netmsg::ChatMessage::serialize,
-        &netmsg::ChatMessage::deserialize
-    );
-
-    config->network_manager->serialization->register_serializer<netmsg::ClientTeamChangeMessage>(
-        &netmsg::ClientTeamChangeMessage::serialize,
-        &netmsg::ClientTeamChangeMessage::deserialize
-    );
-
-    config->network_manager->serialization->register_serializer<netmsg::SoundEffectMessage>(
-        &netmsg::SoundEffectMessage::serialize,
-        &netmsg::SoundEffectMessage::deserialize
-    );
+    register_net_messages(*config->network_manager);
 
     smlt::network::NetworkConfig netcfg;
 
@@ -1618,7 +1562,8 @@ void GameLobbyScene::handle_message_game_config(const netmsg::GameConfigMessage 
 
     config->car_configs[0].name = unicode(std::string((char*) msg.player_name0, 32), "utf-8");
 
-    config->car_configs[0].client_id = -1;
+    config->dedicated = msg.dedicated;
+    config->car_configs[0].client_id = (msg.dedicated) ? msg.player_client_ids[0] : -1;
     config->car_configs[1].client_id = msg.player_client_ids[1];
     config->car_configs[2].client_id = msg.player_client_ids[2];
     config->car_configs[3].client_id = msg.player_client_ids[3];
@@ -1635,8 +1580,7 @@ void GameLobbyScene::handle_message_game_config(const netmsg::GameConfigMessage 
     if(msg.player_count > 3) config->car_configs[3].name = unicode(std::string((char*) msg.player_name3, 32), "utf-8");
 
     /* Update the label colors to reflect the in-game players */
-    for(int i = 0; i < msg.player_count; ++i) {
-        assert(i < 4);
+    for(int i = 0; i < std::min(4, int(msg.player_count)); ++i) {
         player_rows_[i].label->set_text(format_name(config->car_configs[i].name));
         player_rows_[i].label->set_text_colour(PLAYER_COLOURS[i]);
         player_platforms_[i] = *((&msg.player_platform0) + i);
@@ -1668,22 +1612,40 @@ void GameLobbyScene::handle_message_game_config(const netmsg::GameConfigMessage 
     assert(away_team != clubs.end());
     assert(stadium != stadiums.end());
 
-    if(home_team != clubs.end()) {
+    /* DC99: the first player in a match-server room picks the settings */
+    bool now_leader = msg.dedicated && msg.player_client_ids[0] == config->network_manager->client()->id();
+    if(now_leader != leader_) {
+        leader_ = now_leader;
+        on_leader_changed();
+    }
+    if(leader_ && command_pending_ && home_team != clubs.end() && away_team != clubs.end() && stadium != stadiums.end()) {
+        auto shown = [](smlt::ui::Frame* f) { return f->packed_children().back()->text().encode(); };
+        bool applied = home_team->name.str() == shown(home_team_chooser_) &&
+                       away_team->name.str() == shown(away_team_chooser_) &&
+                       stadium->name.encode() == shown(stadium_chooser_) &&
+                       (msg.car_count == wanted_car_count() || msg.player_count > 2);
+        if(applied && !starting_) command_pending_ = false;
+    }
+    const bool take_settings = !command_pending_ || msg.start_game;
+
+    if(take_settings && home_team != clubs.end()) {
         config->first_club = *home_team;
         home_team_chooser_->packed_children().back()->set_text(home_team->name.str());
     }
 
-    if(away_team != clubs.end()) {
+    if(take_settings && away_team != clubs.end()) {
         config->second_club = *away_team;
         away_team_chooser_->packed_children().back()->set_text(away_team->name.str());
     }
 
-    if(stadium != stadiums.end()) {
+    if(take_settings && stadium != stadiums.end()) {
         config->chosen_stadium = *stadium;
         stadium_chooser_->packed_children().back()->set_text(stadium->name);
     }
 
-    if(config->car_count == 2) {
+    if(!take_settings) {
+        /* keep what the leader just picked on screen */
+    } else if(config->car_count == 2) {
         match_type_chooser_->packed_children().back()->set_text(_T("2 Cars"));
     } else {
         match_type_chooser_->packed_children().back()->set_text(_T("4 Cars"));

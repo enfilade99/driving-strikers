@@ -403,6 +403,26 @@ private:
 
     uint16_t waiting_count() const;
 
+    /* DC99: match server */
+    bool update_dedicated(float dt);
+    void send_match_finished(int copies);
+    float dedicated_time_ = 0.0f;
+    float dedicated_resend_ = 0.0f;
+    bool dedicated_finished_ = false;
+
+    /* DC99: connection readout */
+    static const int INPUT_HISTORY = 128;
+    uint64_t input_sent_us_[INPUT_HISTORY] = {0};
+    uint8_t jumps_pressed_ = 0;
+    struct {
+        uint64_t last_arrival_us = 0;
+        uint32_t last_packet = 0;
+        uint32_t expected = 0, got = 0;
+        uint16_t last_ack = 0;
+        float ping_ms = 0, worst_ping_ms = 0, worst_gap_ms = 0;
+    } net_;
+    void note_snapshot_arrival(const netmsg::SnapshotMessage& msg);
+
     smlt::sig::connection client_disconnected_conn_;
     smlt::sig::connection disconnected_conn_;
 
@@ -416,6 +436,8 @@ private:
         float y = 0.0f;
         float jump = 0.0f;
         float boost = 0.0f;
+        uint8_t jump_count = 0;   /* DC99 */
+        float jump_time = 0.0f;
     };
 
 public:

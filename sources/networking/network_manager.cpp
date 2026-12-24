@@ -29,6 +29,7 @@
 #include "client.h"
 
 #include "http/client.h"
+#include "../options.h"
 
 namespace smlt {
 namespace network {
@@ -42,7 +43,8 @@ static bool network_device_connected() {
 }
 
 bool internet_available() {
-    auto resp = http::request("HEAD", "http://www.google.com");
+    /* DC99: ask our own server, that's the one that matters */
+    auto resp = http::request("HEAD", "http://" + get_options()->domain + "/ds/ping");
     return resp.first.status_code == http::OK && resp.second == http::HTTP_NO_ERROR;
 }
 
@@ -263,6 +265,9 @@ smlt::Promise<bool> NetworkManager::start(NetworkMode mode, MatchmakerMode match
     netcode_set_printf_function(printf);
 
     auto connect_if_necessary = [=]() -> bool {
+#ifdef DC99_SERVER
+        return true;
+#endif
         if(!network_device_connected()) {
             if(progress) progress->status = CONNECTION_STATUS_DISCONNECTED;
             return false;
@@ -380,7 +385,11 @@ smlt::Promise<bool> NetworkManager::start(NetworkMode mode, MatchmakerMode match
 }
 
 void NetworkManager::run() {
-    const uint32_t UPDATE_RATE = 1000 / 60;  /* Roughly 60 times a second (after rounding slightly more) */
+#ifdef DC99_SERVER
+    const uint32_t UPDATE_RATE = 4;
+#else
+    const uint32_t UPDATE_RATE = 8;   /* DC99: was 16; packets sat waiting for up to a frame */
+#endif
     is_running_ = true;
 
     start_time_ = smlt::get_app()->time_keeper->now_in_us();

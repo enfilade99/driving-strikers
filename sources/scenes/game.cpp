@@ -39,6 +39,7 @@
 #include "../networking/client.h"
 #include "stadiums.h"
 #include "../networking/http/client.h"
+#include "../dc99_server.h"
 
 /* Broadcast snapshots X times per second */
 #define NETWORK_SNAPSHOT_RATE (1.0f / 22.0f)
@@ -82,7 +83,8 @@ bool is_later_sequence_number(const T& current, const T& next) {
     /* This function takes the last sequence number received from a packet, and the
      * one from a recently received packet and returns true if the next on is "greater than" the last
      * one - but this handles overflows gracefully. T should be unsigned! */
-    return (next - current) > 0;
+    /* DC99: the subtraction has to be done in T's own width or it never wraps */
+    return T(next - current) != 0 && T(next - current) < T(T(1) << (sizeof(T) * 8 - 1));
 }
 
 struct LevelState {
@@ -779,7 +781,7 @@ void GameScene::load() {
     physics->set_contact_filter(&CONTACT_FILTER);
 
     std::string ext = ".png";
-#ifdef __DREAMCAST__
+#if defined(__DREAMCAST__) || defined(DC99_SERVER)
     ext = ".dtex";
 #endif
 
@@ -830,7 +832,7 @@ void GameScene::load() {
 
     smlt::VertexSpecification cvspec = smlt::VertexSpecification(smlt::VERTEX_ATTRIBUTE_3F, smlt::VERTEX_ATTRIBUTE_3F);
 
-#ifdef __DREAMCAST__
+#if defined(__DREAMCAST__) || defined(DC99_SERVER)
     opts.override_texture_extension = ".dtex";
 #endif
 
@@ -1518,7 +1520,7 @@ CarConfig* GameScene::find_my_car_config() {
 void GameScene::send_leaderboard_request() {
     /* We only update leaderboards in online matches */
     bool online = config->type == GAME_TYPE_ONLINE_CLIENT || config->type == GAME_TYPE_ONLINE_SERVER;
-    if(!online) {
+    if(!online || config->dedicated) {   /* DC99: the match server reports results itself */
         S_DEBUG("Not submitting to leaderboard - this isn't an online game");
         return;
     }
@@ -1850,7 +1852,14 @@ void GameScene::update(float dt) {
             fps_label_->set_text(buf);
             snprintf(buf, sizeof(buf), "phys %.1f logic %.1f late %.1f draw %.1f send %.1f  bake %u",
                      dc99_ms[0], dc99_ms[1], dc99_ms[2], dc99_ms[3], dc99_ms[4], dc99_bake_ms);
-            fps_label2_->set_text(buf);
+            if(is_client()) {   /* DC99: in online matches show the connection instead */
+                int lost = net_.expected > net_.got ? int(100.0f * float(net_.expected - net_.got) / float(net_.expected) + 0.5f) : 0;
+                snprintf(buf, sizeof(buf), "ping %d ms (worst %d)  lost %d%%  longest gap %d ms",
+                         int(net_.ping_ms + 0.5f), int(net_.worst_ping_ms + 0.5f), lost, int(net_.worst_gap_ms + 0.5f));
+                net_.worst_ping_ms = net_.worst_gap_ms = 0.0f;
+                net_.expected = net_.got = 0;
+            }
+            if(fps_label2_) fps_label2_->set_text(buf);
             fps_window_ = 0.0f; fps_worst_ = 0.0f; fps_frames_ = 0;
 #ifdef __DREAMCAST__
             if(++prof_ticks_ >= 3 && prof_label_[0]) {   /* profiler: 3-second windows */
@@ -1886,6 +1895,13 @@ void GameScene::update(float dt) {
     /* If we're a server, broadcast the current state of the game */
     if(is_server()) {
         handle_server_messages();
+        for(auto& p: client_inputs_) {
+            auto& in = p.second;
+            if(in.jump_time > 0.0f && (in.jump_time -= dt) <= 0.0f) in.jump = 0.0f;
+        }
+        if(config->dedicated && !update_dedicated(dt)) {
+            return;
+        }
         broadcast_snapshot_if_necessary(dt);
     } else if(is_client()) {
         handle_client_messages();
@@ -2070,7 +2086,12 @@ void GameScene::handle_server_messages() {
                     client_inputs_[cid].x = unpack_float(message->x);
                     client_inputs_[cid].y = unpack_float(message->y);
                     client_inputs_[cid].boost = unpack_float(message->boost);
-                    client_inputs_[cid].jump = unpack_float(message->jump);
+                    /* DC99: jumps arrive as a running count; a press stays live for 0.1s */
+                    if(message->jump != client_inputs_[cid].jump_count) {
+                        client_inputs_[cid].jump_count = message->jump;
+                        client_inputs_[cid].jump = 1.0f;
+                        client_inputs_[cid].jump_time = 0.1f;
+                    }
 
                     last_received_client_inputs_[cid] = message->sequence;
                 }
@@ -2205,7 +2226,7 @@ void GameScene::handle_client_messages() {
         case netmsg::GameReadyMessage::MessageID: {
             S_DEBUG("Received game ready message");
             auto message = client->receive<netmsg::GameReadyMessage>(nullptr);
-            if(message) {
+            if(message && status_ == GAME_STATUS_KICKOFF) {  /* DC99: it is sent several times */
                 /* We're ready! Kick off the game! */
                 change_status(GAME_STATUS_PLAYING);
 
@@ -2234,6 +2255,27 @@ void GameScene::handle_client_messages() {
             auto message = client->receive<netmsg::SnapshotMessage>(nullptr);
             if(message) {
                 netmsg::SnapshotMessage msg = message.value();
+                note_snapshot_arrival(msg);
+
+                /* DC99: the server's score and clock are the truth. A missed "go" packet
+                 * or a goal our own ball didn't quite show can't put us out of step */
+                const bool started = msg.seconds_left != netmsg::SnapshotMessage::NOT_STARTED;
+                if(started && status_ == GAME_STATUS_KICKOFF) {
+                    change_status(GAME_STATUS_PLAYING);
+                    if(waiting_) waiting_->set_visible(false);
+                }
+                if(started && status_ != GAME_STATUS_FINISHED) {
+                    if(std::abs(time_remaining_in_seconds_ - float(msg.seconds_left)) > 1.5f) {
+                        time_remaining_in_seconds_ = msg.seconds_left;
+                    }
+                    if(msg.goals[0] != teams_[TEAM_A].stats.goals || msg.goals[1] != teams_[TEAM_B].stats.goals) {
+                        bool scored = msg.goals[0] + msg.goals[1] > teams_[TEAM_A].stats.goals + teams_[TEAM_B].stats.goals;
+                        teams_[TEAM_A].stats.goals = msg.goals[0];
+                        teams_[TEAM_B].stats.goals = msg.goals[1];
+                        if(scored) on_goal_scored();
+                        update_score_label();
+                    }
+                }
 
                 /* If we received a later snapshot time that we had, then align
                  * our snapshot time with it */
@@ -2368,7 +2410,7 @@ void GameScene::display_notification(const unicode &msg) {
     /* Send to the clients */
     if(is_server()) {
         auto& nm = config->network_manager;
-        nm->server()->send(netmsg::ChatMessage::MessageID, msg);
+        nm->server()->send(netmsg::ChatMessage::MessageID, cm);
     }
 }
 
@@ -2416,6 +2458,8 @@ void GameScene::update_goal_message(float dt) {
 
 void GameScene::prepare_server() {
     if(!is_server()) return;
+
+    if(config->dedicated) return;  /* DC99: update_dedicated() watches for leavers on the main thread */
 
     auto& nm = config->network_manager;
     client_disconnected_conn_ = nm->server()->signal_client_disconnected().connect(
@@ -2472,8 +2516,13 @@ void GameScene::on_client_disconnected(smlt::network::ClientID client_id, int16_
     /* Mark the controller as AI in the config (just so we can use that as a reference
      * to work out how many AI players we have) */
 
-    /* the host is car_config 0, we want the next one! */
-    idx++;
+    /* DC99: the position in the player list shifts when somebody leaves, so go by id */
+    idx = -1;
+    for(int i = 0; i < config->car_count; ++i) {
+        auto& c = config->car_configs[i];
+        if(c.client_id == client_id && c.game_controller == GAME_CONTROLLER_NETWORK) idx = i;
+    }
+    if(idx < 0) return;
 
     /* We don't need to do anything with controllers */
     if(config->car_configs[idx].game_controller == GAME_CONTROLLER_AI) {
@@ -2510,6 +2559,102 @@ void GameScene::on_client_disconnected(smlt::network::ClientID client_id, int16_
         if(marker_base) {
             marker_base->destroy();
         }
+    }
+}
+
+/* DC99: the match server's own housekeeping. Returns false if the scene is on its way out */
+bool GameScene::update_dedicated(float dt) {
+    auto server = config->network_manager->server();
+    auto ids = server->client_ids();
+    dedicated_time_ += dt;
+
+    /* Players who have gone: their car becomes a computer player */
+    for(int i = 0; i < config->car_count; ++i) {
+        auto& c = config->car_configs[i];
+        if(c.game_controller == GAME_CONTROLLER_NETWORK && std::find(ids.begin(), ids.end(), c.client_id) == ids.end()) {
+            auto name = c.name.encode();
+            on_client_disconnected(c.client_id, i, (const uint8_t*) name.c_str(), name.size());
+        }
+    }
+
+    if(status_ != GAME_STATUS_FINISHED && !std::count_if(std::begin(config->car_configs), std::end(config->car_configs),
+            [](const CarConfig& c) { return c.game_controller == GAME_CONTROLLER_NETWORK; })) {
+        dc99_server_log("MATCH abandoned");
+        scenes->activate("server_lobby");
+        return false;
+    }
+
+    dedicated_resend_ += dt;
+    if(status_ == GAME_STATUS_KICKOFF) {
+        /* Some players may have missed "the match is starting": keep telling them */
+        if(dedicated_resend_ > 0.5f) {
+            dedicated_resend_ = 0.0f;
+            for(auto& c: config->car_configs) {
+                if(c.game_controller == GAME_CONTROLLER_NETWORK && !ready_clients_.count(c.client_id)) {
+                    server->send(netmsg::GameConfigMessage::MessageID, config->start_message, c.client_id);
+                }
+            }
+        }
+
+        if(!waiting_count() || (dedicated_time_ > 60.0f && !ready_clients_.empty())) {
+            /* Anyone still not here after a minute is replaced */
+            for(auto& c: config->car_configs) {
+                if(c.game_controller == GAME_CONTROLLER_NETWORK && !ready_clients_.count(c.client_id)) {
+                    on_client_disconnected(c.client_id, 0, (const uint8_t*) "?", 1);
+                }
+            }
+            change_status(GAME_STATUS_PLAYING);
+            broadcast_game_ready_if_necessary();
+            dc99_server_log("MATCH start");
+            dedicated_time_ = 0.0f;
+        }
+    } else if(status_ == GAME_STATUS_FINISHED) {
+        if(!dedicated_finished_) {
+            dedicated_finished_ = true;
+            dedicated_time_ = 0.0f;
+            std::string who;
+            for(int i = 0; i < config->car_count; ++i) {
+                auto& c = config->car_configs[i];
+                if(c.game_controller == GAME_CONTROLLER_NETWORK) {
+                    who += std::string(c.team == TEAM_A ? "\tH:" : "\tA:") + c.name.encode();
+                }
+            }
+            dc99_server_log("RESULT " + std::to_string(teams_[TEAM_A].stats.goals) + "-" +
+                            std::to_string(teams_[TEAM_B].stats.goals) + who);
+        }
+        if(dedicated_resend_ > 0.5f) {
+            dedicated_resend_ = 0.0f;
+            send_match_finished(1);
+        }
+        if(dedicated_time_ > 5.0f) {
+            scenes->activate("server_lobby");
+            return false;
+        }
+    }
+    return true;
+}
+
+/* DC99: connection numbers for the on-screen readout */
+void GameScene::note_snapshot_arrival(const netmsg::SnapshotMessage& msg) {
+    const uint32_t packet_number = msg.snapshot;
+    uint64_t now = app->time_keeper->now_in_us();
+
+    if(net_.last_packet && packet_number > net_.last_packet) {
+        net_.expected += packet_number - net_.last_packet;
+        net_.got++;
+    }
+    if(packet_number > net_.last_packet) net_.last_packet = packet_number;
+
+    if(net_.last_arrival_us) {
+        net_.worst_gap_ms = std::max(net_.worst_gap_ms, float(now - net_.last_arrival_us) * 0.001f);
+    }
+    net_.last_arrival_us = now;
+
+    if(msg.input_ack && msg.input_ack != net_.last_ack && uint16_t(client_input_counter_ - msg.input_ack) < INPUT_HISTORY) {
+        net_.last_ack = msg.input_ack;
+        float ms = float(now - input_sent_us_[msg.input_ack % INPUT_HISTORY]) * 0.001f;
+        net_.ping_ms = net_.ping_ms ? net_.ping_ms * 0.9f + ms * 0.1f : ms;
+        net_.worst_ping_ms = std::max(net_.worst_ping_ms, ms);
     }
 }
 
@@ -2647,7 +2792,11 @@ void GameScene::activate() {
         cdrom_cdda_play(track, track, 5, CDDA_TRACKS);
     }
 #else
+#ifdef DC99_SERVER
+    if(false) {
+#else
     if(!stadium_info_.ogg_track.empty()) {
+#endif
         music_ = stage_->assets->new_sound_from_file(stadium_info_.ogg_track);
         music_playing_ = stage_camera_->play_sound(music_, smlt::AUDIO_REPEAT_FOREVER, smlt::DISTANCE_MODEL_AMBIENT);
         music_playing_->set_gain(0.5f);
@@ -2790,6 +2939,7 @@ void GameScene::setup_mesh_uv(smlt::MeshPtr mesh, const float u, const float v, 
 }
 
 void GameScene::score_team_a() {
+    if(is_client()) return;   /* DC99: the server decides goals */
     if(status_ != GAME_STATUS_PLAYING || game_halted_) {
         return;
     }
@@ -2799,6 +2949,7 @@ void GameScene::score_team_a() {
 }
 
 void GameScene::score_team_b() {
+    if(is_client()) return;
     if(status_ != GAME_STATUS_PLAYING || game_halted_) {
         return;
     }
@@ -3147,7 +3298,6 @@ void GameScene::spawn_car(const CarConfig& car_config, Strategy strategy) {
 
         create_marker();
     } else if(type == GAME_CONTROLLER_NETWORK) {
-        assert(car_count_ != 0);  // Zero == host, so should never happen
         assert(is_server());  // Should never happen on a client
         controllers_[car_count_] = std::make_shared<NetworkCarController>(
             smlt::GameControllerIndex(car_count_), input, input_prefix, &client_inputs_[cid]
@@ -3219,7 +3369,7 @@ void GameScene::update_score_label() {
 void GameScene::update_waiting_count() {
     if(!waiting_) {
         auto ext = "png";
-#ifdef __DREAMCAST__
+#if defined(__DREAMCAST__) || defined(DC99_SERVER)
         ext = "dtex";
 #endif
         auto tex = overlay_->assets->new_texture_from_file(_F("assets/ui/horizontal_gradient.{0}").format(ext));
@@ -3277,21 +3427,25 @@ void GameScene::change_status(GameStatus new_status) {
         /* Stop watching for disconnections */
         client_disconnected_conn_.disconnect();
 
-        /* Force the summary screen */
-        netmsg::GameFinishedMessage msg;
-        msg.force_quit = 0;
-        msg.team_a_goals = teams_[TEAM_A].stats.goals;
-        msg.team_b_goals = teams_[TEAM_B].stats.goals;
-        msg.team_a_shots = teams_[TEAM_A].stats.shots;
-        msg.team_b_shots = teams_[TEAM_B].stats.shots;
-        msg.team_a_shots_on_target = teams_[TEAM_A].stats.shots_on_target;
-        msg.team_b_shots_on_target = teams_[TEAM_B].stats.shots_on_target;
-        msg.team_a_possession_time = teams_[TEAM_A].stats.posession_time;
-        msg.team_b_possession_time = teams_[TEAM_B].stats.posession_time;
-        /* UDP == unreliable */
-        for(int i = 0; i < 10; ++i) {
-            config->network_manager->server()->send(netmsg::GameFinishedMessage::MessageID, msg);
-        }
+        send_match_finished(config->dedicated ? 3 : 10);
+    }
+}
+
+void GameScene::send_match_finished(int copies) {
+    /* Force the summary screen */
+    netmsg::GameFinishedMessage msg;
+    msg.force_quit = 0;
+    msg.team_a_goals = teams_[TEAM_A].stats.goals;
+    msg.team_b_goals = teams_[TEAM_B].stats.goals;
+    msg.team_a_shots = teams_[TEAM_A].stats.shots;
+    msg.team_b_shots = teams_[TEAM_B].stats.shots;
+    msg.team_a_shots_on_target = teams_[TEAM_A].stats.shots_on_target;
+    msg.team_b_shots_on_target = teams_[TEAM_B].stats.shots_on_target;
+    msg.team_a_possession_time = teams_[TEAM_A].stats.posession_time;
+    msg.team_b_possession_time = teams_[TEAM_B].stats.posession_time;
+    /* UDP == unreliable */
+    for(int i = 0; i < copies; ++i) {
+        config->network_manager->server()->send(netmsg::GameFinishedMessage::MessageID, msg);
     }
 }
 
@@ -3465,7 +3619,7 @@ void GameScene::broadcast_game_ready_if_necessary() {
 
         /* Unreliable UDP, so just flood packets to make sure that everyone knows the
          * game has started! */
-        for(int i = 0; i < 20; ++i) {
+        for(int i = 0; i < (config->dedicated ? 3 : 20); ++i) {
             nm->server()->send(netmsg::GameReadyMessage::MessageID, msg);
         }
     }
@@ -3480,6 +3634,12 @@ void GameScene::send_client_input_if_necessary(float dt) {
         return;
     }
 
+    /* DC99: the button is "pressed" for a single frame, so watch it every frame, not only
+     * on the frames where we send */
+    if(input->axis_was_pressed("Controller0_Jump")) {
+        ++jumps_pressed_;
+    }
+
     time_since_last_input_broadcast_ += dt;
     if(time_since_last_input_broadcast_ >= INPUT_SNAPSHOT_RATE) {
         time_since_last_input_broadcast_ -= INPUT_SNAPSHOT_RATE;
@@ -3490,20 +3650,20 @@ void GameScene::send_client_input_if_necessary(float dt) {
         float ltrigger = input->axis_value("Controller0_LTrigger");
         float x = input->axis_value("Controller0_Horizontal");
         float y = input->axis_value("Controller0_Vertical");
-        float jump = input->axis_was_pressed("Controller0_Jump") ? 1.0f : 0.0f;
         float boost = input->axis_value("Controller0_Boost");
 
         auto pack_float = [](float x) -> int8_t {
             return smlt::clamp(x * 127.0f, -127.0f, 127.0f);
         };
 
-        msg.sequence = client_input_counter_++;
+        msg.sequence = ++client_input_counter_;
         msg.ltrigger = pack_float(ltrigger);
         msg.rtrigger = pack_float(rtrigger);
         msg.x = pack_float(x);
         msg.y = pack_float(y);
         msg.boost = pack_float(boost);
-        msg.jump = pack_float(jump);
+        msg.jump = jumps_pressed_;
+        input_sent_us_[msg.sequence % INPUT_HISTORY] = app->time_keeper->now_in_us();
 
         assert(config->network_manager->has_client());
 
@@ -3534,6 +3694,7 @@ void GameScene::broadcast_snapshot_if_necessary(float dt) {
 
         /* Only send snapshots to clients who are ready and waiting */
         for(auto& cid: ready_clients_) {
+            msg.input_ack = last_received_client_inputs_[cid];
             config->network_manager->server()->send(netmsg::SnapshotMessage::MessageID, msg, cid);
         }
     }
@@ -3554,6 +3715,10 @@ netmsg::SnapshotMessage GameScene::generate_snapshot() {
      * actually sending it */
 
     msg.snapshot = smlt::fast_divide(snapshot_time_, NETWORK_SNAPSHOT_RATE);
+    msg.goals[0] = teams_[TEAM_A].stats.goals;
+    msg.goals[1] = teams_[TEAM_B].stats.goals;
+    msg.seconds_left = (status_ == GAME_STATUS_KICKOFF) ? netmsg::SnapshotMessage::NOT_STARTED
+                                                        : uint16_t(std::max(0.0f, time_remaining_in_seconds_));
 
     auto bb = ball_->behaviour<BallBehaviour>()->body();
     msg.ball.state = (!ball_->is_visible()) ? netmsg::SnapshotMessage::OBJECT_STATE_TELEPORTING : 0;

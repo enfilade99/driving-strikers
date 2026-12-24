@@ -57,6 +57,21 @@ inline const char* platform_to_string(Platform p) {
 }
 
 
+/* DC99: every platform we run on is little-endian, so packed structs go over the wire as they are.
+ * Short packets give back a default message instead of reading past the end. */
+template<typename T>
+smlt::network::NetworkStream pack_struct(const T& msg) {
+    const uint8_t* ptr = reinterpret_cast<const uint8_t*>(&msg);
+    return smlt::network::NetworkStream(ptr, ptr + sizeof(T));
+}
+
+template<typename T>
+T unpack_struct(const smlt::network::NetworkStream& stream) {
+    T msg;
+    if(stream.size() >= sizeof(T)) std::memcpy((void*) &msg, &stream[0], sizeof(T));
+    return msg;
+}
+
 enum GameMessageID : uint8_t {
     GAME_CONFIG_MESSAGE_ID = 1,
     GAME_READY_MESSAGE_ID = 2,
@@ -68,6 +83,7 @@ enum GameMessageID : uint8_t {
     CLIENT_CHAT_MESSAGE_ID = 8,
     CLIENT_TEAM_CHANGE_MESSAGE_ID = 9,
     SOUND_EFFECT_MESSAGE_ID = 10,
+    LOBBY_COMMAND_MESSAGE_ID = 11,  /* DC99: room leader -> match server */
 };
 
 #define MAX_CHAT_MESSAGES 7
@@ -82,8 +98,8 @@ struct __attribute__((__packed__)) ChatMessage {
 
     uint32_t id = 0;
     uint64_t timestamp = 0;
-    char user[32];
-    char message[MAX_CHAT_MESSAGE_LENGTH];
+    char user[32] = {0};
+    char message[MAX_CHAT_MESSAGE_LENGTH] = {0};
 
     static smlt::network::NetworkStream serialize(const ChatMessage& msg) {
         const uint8_t* ptr = reinterpret_cast<const uint8_t*>(&msg);
@@ -91,8 +107,7 @@ struct __attribute__((__packed__)) ChatMessage {
     }
 
     static ChatMessage deserialize(const smlt::network::NetworkStream& stream) {
-        std::vector<uint8_t> data(stream.begin(), stream.end());
-        return *((ChatMessage*) &data[0]);
+        return unpack_struct<ChatMessage>(stream);
     }
 };
 
@@ -105,7 +120,7 @@ struct __attribute__((__packed__)) ClientInputMessage {
     int8_t rtrigger = 0;
     int8_t x = 0;
     int8_t y = 0;
-    int8_t jump = 0;
+    uint8_t jump = 0;   /* DC99: number of jumps pressed so far, so a lost packet can't lose a jump */
     int8_t boost = 0;
 
     static smlt::network::NetworkStream serialize(const ClientInputMessage& msg) {
@@ -114,8 +129,7 @@ struct __attribute__((__packed__)) ClientInputMessage {
     }
 
     static ClientInputMessage deserialize(const smlt::network::NetworkStream& stream) {
-        std::vector<char> data(stream.begin(), stream.end());
-        return *((ClientInputMessage*) &data[0]);
+        return unpack_struct<ClientInputMessage>(stream);
     }
 };
 
@@ -154,6 +168,7 @@ struct SoundEffectMessage {
 
     static SoundEffectMessage deserialize(const smlt::network::NetworkStream& stream) {
         SoundEffectMessage msg;
+        if(stream.size() < 4) return msg;
         std::memcpy(&msg.snapshot, &stream[0], sizeof(uint16_t));
         msg.source = (SoundEffectSource) stream[2];
         msg.effect = (SoundEffect) stream[3];
@@ -173,8 +188,7 @@ struct __attribute__((__packed__)) ClientConfigMessage {
     }
 
     static ClientConfigMessage deserialize(const smlt::network::NetworkStream& stream) {
-        std::vector<char> data(stream.begin(), stream.end());
-        return *((ClientConfigMessage*) &data[0]);
+        return unpack_struct<ClientConfigMessage>(stream);
     }
 };
 
@@ -209,6 +223,27 @@ struct __attribute__((__packed__)) GameConfigMessage {
      * and we should start the game */
     uint8_t start_game = 0;
     uint8_t car_count = 4;
+
+    /* DC99: 1 = a match server runs the game, so all four slots are players and the
+     * first one (the leader) picks the settings */
+    uint8_t dedicated = 0;
+
+    static smlt::network::NetworkStream serialize(const GameConfigMessage& msg) { return pack_struct(msg); }
+    static GameConfigMessage deserialize(const smlt::network::NetworkStream& stream) { return unpack_struct<GameConfigMessage>(stream); }
+};
+
+/* DC99: the room leader's choices */
+struct __attribute__((__packed__)) LobbyCommandMessage {
+    static const uint8_t MessageID = LOBBY_COMMAND_MESSAGE_ID;
+
+    uint8_t stadium_name[32] = {'\0'};
+    uint8_t home_team[3] = {'\0'};
+    uint8_t away_team[3] = {'\0'};
+    uint8_t car_count = 4;
+    uint8_t start_game = 0;
+
+    static smlt::network::NetworkStream serialize(const LobbyCommandMessage& msg) { return pack_struct(msg); }
+    static LobbyCommandMessage deserialize(const smlt::network::NetworkStream& stream) { return unpack_struct<LobbyCommandMessage>(stream); }
 };
 
 /* When sent from the server, this means all
@@ -251,7 +286,7 @@ struct __attribute__((__packed__)) ClientTeamChangeMessage {
 
     static ClientTeamChangeMessage deserialize(const smlt::network::NetworkStream& stream) {
         ClientTeamChangeMessage ret;
-        ret.selected_team = stream[0];
+        if(!stream.empty()) ret.selected_team = stream[0];
         return ret;
     }
 };
@@ -277,7 +312,7 @@ struct __attribute__((__packed__)) GameFinishedMessage {
     }
 
     static GameFinishedMessage deserialize(const smlt::network::NetworkStream& stream) {
-        return *((GameFinishedMessage*) &stream[0]);
+        return unpack_struct<GameFinishedMessage>(stream);
     }
 };
 
@@ -296,6 +331,13 @@ struct SnapshotMessage {
     };
 
     uint16_t snapshot = 0;
+
+    /* DC99: sent with every snapshot so nothing can drift or be missed */
+    uint16_t input_ack = 0;     /* newest input packet the server has from this player (for ping) */
+    uint8_t goals[2] = {0, 0};
+    uint16_t seconds_left = 0;
+    static const uint16_t NOT_STARTED = 0xFFFF;  /* in seconds_left while waiting for players */
+
     Object ball;
     Object cars[4];
 
@@ -366,7 +408,7 @@ struct SnapshotMessage {
             // X is largest
             if(s.x < 0) negate(s);
             output = (to_seven_bits(s.y) << 14) | (to_seven_bits(s.z) << 7) | (to_seven_bits(s.w));
-        } else if(abs_y > abs_x && abs_y > abs_x && abs_y > abs_w) {
+        } else if(abs_y > abs_x && abs_y > abs_z && abs_y > abs_w) {
             // Y is largest
             if(s.y < 0) negate(s);
             output = (1 << 21) | (to_seven_bits(s.x) << 14) | (to_seven_bits(s.z) << 7) | (to_seven_bits(s.w));
@@ -418,7 +460,13 @@ struct SnapshotMessage {
     }
 
     static smlt::network::NetworkStream serialize(const SnapshotMessage& msg) {
-        auto ret = concat(serialize_uint16_t(msg.snapshot), serialize_object(msg.ball));
+        auto ret = serialize_uint16_t(msg.snapshot);
+        ret.reserve(64);
+        ret = concat(ret, serialize_uint16_t(msg.input_ack));
+        ret.push_back(msg.goals[0]);
+        ret.push_back(msg.goals[1]);
+        ret = concat(ret, serialize_uint16_t(msg.seconds_left));
+        ret = concat(ret, serialize_object(msg.ball));
         ret = concat(ret, serialize_object(msg.cars[0]));
         ret = concat(ret, serialize_object(msg.cars[1]));
         ret = concat(ret, serialize_object(msg.cars[2]));
@@ -502,7 +550,7 @@ struct SnapshotMessage {
         static_assert(sizeof(float) == 4, "Unexpected float size");
 
         const auto obj_size = (sizeof(uint8_t) * 7) + (sizeof(uint8_t) * 3);
-        auto expected_size = sizeof(uint16_t) + (obj_size * 5);
+        auto expected_size = (sizeof(uint16_t) * 3) + 2 + (obj_size * 5);
 
         if(stream.size() != expected_size) {
             S_ERROR("Wrong size for Message ({0}, expected: {1})", obj_size, expected_size);
@@ -514,7 +562,11 @@ struct SnapshotMessage {
 
         S_DEBUG("Deserializing snapshot id");
         msg.snapshot = deserialize_uint16_t(buf);
-        buf += 2;
+        msg.input_ack = deserialize_uint16_t(buf + 2);
+        msg.goals[0] = buf[4];
+        msg.goals[1] = buf[5];
+        msg.seconds_left = deserialize_uint16_t(buf + 6);
+        buf += 8;
 
         auto unpack = [&](Object& obj) {
             S_DEBUG("Deserializing object");

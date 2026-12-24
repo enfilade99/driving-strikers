@@ -60,6 +60,8 @@ private:
     bool is_joining_session() const;
     bool is_ready_to_join() const;
     void join_session(uint64_t id);
+    int64_t create_room();   /* DC99 */
+    void host_room();
 
     smlt::optional<std::string> fetch_connect_token(const uint64_t session_id);
 

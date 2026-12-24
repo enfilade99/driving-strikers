@@ -44,7 +44,7 @@ struct {
     {"chevron_right",     "assets/dc99/chevron_right.png"                       },
     {"chevron_left",      "assets/dc99/chevron_left.png"                        },
     {"cpu",               "assets/dc99/cpu.png"                                 },
-#if defined(__DREAMCAST__) || defined(__PSP__)
+#if defined(__DREAMCAST__) || defined(__PSP__) || defined(DC99_SERVER)
 #ifdef TEST_BUILD
     {"Background[Title]", "assets/${RENDERER}/ui/cover_test.dtex"             },
 #else

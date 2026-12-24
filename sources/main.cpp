@@ -292,6 +292,7 @@ static void start() {
 
 #include "options.h"
 #include "input.h"
+#include "dc99_server.h"
 #include "misc/ads.h"
 
 #ifdef STEAM
@@ -372,6 +373,9 @@ public:
         args->define_arg("--league-results", ARG_TYPE_BOOLEAN, "go straight to the league results screen");
 #endif
 
+#ifdef DC99_SERVER
+        args->define_arg("--dc99-port", ARG_TYPE_STRING, "UDP port for this room");
+#endif
         args->define_arg("--windowed", ARG_TYPE_BOOLEAN, "start in windowed mode");
         args->define_arg("--lang", ARG_TYPE_STRING, "activate a particular language code");
         args->define_arg("--touch-mode", ARG_TYPE_BOOLEAN, "simulate a touchscreen device");
@@ -469,10 +473,24 @@ public:
 
         S_DEBUG("Getting domain");
 
-        opts->domain = args->arg_value<std::string>("mm-host").value_or("realityjump.co.uk");
+        /* DC99: the server address is a text file on the disc, so it can change without a new build */
+        std::string dc99_host = "webirc.dc99.net:8099";
+        auto host_file = vfs->read_file("assets/dc99/server.txt");
+        if(host_file) {
+            std::string line;
+            if(*host_file >> line && !line.empty()) dc99_host = line;
+        }
+        opts->domain = args->arg_value<std::string>("mm-host").value_or(std::move(dc99_host));
         //opts->domain = "localhost:8000";
 
         S_DEBUG("Domain is: {0}", get_options()->domain);
+
+#ifdef DC99_SERVER
+        initialize_controller_axises(window->input.get());
+        dc99_server_register(scenes.get(), args.get());
+        scenes->activate("server_lobby");
+        return true;
+#endif
 
         bool default_skip_splash = false;
 

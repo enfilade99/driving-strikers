@@ -46,6 +46,8 @@ enum LobbyState {
  * neccessary */
 void set_game_discoverable(bool value);
 
+void register_net_messages(smlt::network::NetworkManager& nm);
+
 class GameLobbyScene :
     public smlt::Scene<GameLobbyScene>,
     public Menu<GameLobbyScene>,
@@ -70,6 +72,18 @@ private:
     void initialize_networking();
     int64_t create_online_session();
     void set_lobby_state(LobbyState state);
+
+    /* DC99: rooms on the match server. The first player is the leader and picks the settings */
+    void build_actions(bool can_choose);
+    void update_settings_choosers();
+    int wanted_car_count() const;
+    void on_leader_changed();
+    void send_lobby_command(bool start);
+    void update_leader(float dt, bool chat_active);
+    bool leader_ = false;
+    bool command_pending_ = false;
+    bool starting_ = false;
+    float command_resend_ = 0.0f;
 
     LobbyMode lobby_mode_ = LOBBY_MODE_SERVER;
     LobbyState lobby_state_ = LOBBY_STATE_CONNECTING;

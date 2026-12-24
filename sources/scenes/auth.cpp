@@ -21,7 +21,7 @@
 #include <simulant/utils/json.h>
 #include "../options.h"
 #include "../constants.h"
-#include "deps/qrcodegen.h"
+#include "../networking/http/utils.h"
 
 #define MEMORY_CHECKPOINT() \
     do { auto _app = smlt::get_platform(); \
@@ -39,70 +39,31 @@
  * - Protocol should be https if the client supports it
  */
 
-const float SIGNIN_REFRESH_IN_SECONDS = 10.0f;
-
+/* DC99: no website sign-in. The game says who it is and gets a pass for this session */
 bool AuthScene::refresh_auth_token() {
-    MEMORY_CHECKPOINT();
-
     auto opts = get_options();
     auto p = smlt::http::post(
-        _F("{0}://signin.{1}/api/v1/tokens/refresh/").format(opts->protocol(), opts->domain),
+        _F("{0}://{1}/ds/login").format(opts->protocol(), opts->domain),
         smlt::http::QueryParams(),
-        smlt::http::Data{{"game_slug", "driving-strikers"}},
-        smlt::http::Headers{
-            {"Content-Type", "application/json"},
-            {"X-Reality-Jump-Token", opts->auth_token}
-        }
+        std::string("{\"name\": \"") + smlt::network::json_escape(opts->player_name.encode()) + "\"}",
+        smlt::http::Headers{{"Content-Type", "application/json"}},
+        smlt::http::RequestSettings()
     );
 
-    auto ok = (p.second == smlt::http::HTTP_NO_ERROR) && (p.first.status_code == 200);
-    if(ok) {
-        /* We resave the returned token, in case we decide to cycle tokens
-         * on the server when they are refreshed */
-        auto content = p.first.content;
-        auto json = smlt::json_parse(content);
-        opts->auth_token = json["auth_token"]->to_str().value_or("");
-        opts->username = unicode(json["username"]->to_str().value_or(""), "utf-8");
-        opts->save();
-
-        S_DEBUG("Received auth_token ({0}) and username ({1})", opts->auth_token, opts->username);
-    } else {
-        S_WARN("Failed to refresh auth_token. Status was: {0}/{1}", p.second, p.first.status_code);
+    if(p.second != smlt::http::HTTP_NO_ERROR || p.first.status_code != 200) {
+        S_WARN("Login failed: {0}/{1}", p.second, p.first.status_code);
+        return false;
     }
 
-    return ok;
+    auto json = smlt::json_parse(p.first.content);
+    opts->auth_token = json["token"]->to_str().value_or("");
+    opts->username = unicode(json["name"]->to_str().value_or(""), "utf-8");
+    return !opts->auth_token.empty();
 }
 
 
-AuthScene::AuthCodeStatus AuthScene::generate_auth_code(std::string* auth_code) {
-    /* This is run as a background thread and does the following:
-     *
-     * 1. Connect to the internet if necessary
-     * 2. Refreshes any existing token in the config
-     * 3. Otherwise, fetches a new token and generates the signin link
-     */
-
-    MEMORY_CHECKPOINT();
-
-    /* Before we do anything, we can check to see if we already have an auth token */
-    auto opts = get_options();
-    if(!opts->auth_token.empty()) {
-        if(refresh_auth_token()) {
-            S_INFO("Successfully refreshed token");
-            return AUTH_CODE_STATUS_READY;  /* We can redirect to the lobby */
-        }
-    } else {
-        S_INFO("No token exists, fetching a new one");
-    }
-
-    auto resp = fetch_token();
-    if(!resp) {
-        S_ERROR("There was a problem fetching the auth code");
-        return AUTH_CODE_STATUS_FAILED;
-    }
-
-    if(auth_code) *auth_code = resp.value();
-    return AUTH_CODE_STATUS_WAITING;  /* We need to wait for the sign in */
+AuthScene::AuthCodeStatus AuthScene::generate_auth_code() {
+    return refresh_auth_token() ? AUTH_CODE_STATUS_READY : AUTH_CODE_STATUS_FAILED;
 }
 
 
@@ -127,104 +88,20 @@ void AuthScene::activate() {
     signed_in_already_ = smlt::cr_async([&]() -> AuthCodeStatus {
         MEMORY_CHECKPOINT();
 
-        if(!smlt::network::internet_available()) {
-            return AUTH_CODE_STATUS_FAILED;
-        }
-
-        return generate_auth_code(&code_);
+        return generate_auth_code();
     });
 }
 
-smlt::optional<std::string> AuthScene::fetch_token() {
-    auto opts = get_options();
-    auto p = smlt::http::post(
-        _F("{0}://signin.{1}/api/v1/codes/").format(opts->protocol(), opts->domain),
-        smlt::http::QueryParams(),
-        smlt::http::Data{{"game_slug", "driving-strikers"}},
-        smlt::http::Headers{{"Content-Type", "application/json"}}
-    );
-
-    if(p.second != smlt::http::HTTP_NO_ERROR || p.first.status_code != 200) {
-        S_ERROR("Couldn't generate code. Status was: {0} and err value: {1}", p.first.status_code, p.second);
-        return smlt::optional<std::string>();
-    }
-
-    auto content = p.first.content;
-    auto json = smlt::json_parse(content);
-    return json["code"]->to_str();
-}
-
 void AuthScene::build_menu_widgets() {
-    auto tex = smlt::get_app()->shared_assets->find_texture("realityjump");
-    title_ = overlay_->ui->new_widget_as_image(tex);
-    title_->scale_to(0.5f * ui_scale(), 0.5f * ui_scale(), 0.5f * ui_scale());
+    title_ = overlay_->ui->new_widget_as_label("DC99 ONLINE");
+    title_->set_font("Kanit", 50 * ui_scale(), smlt::FONT_WEIGHT_BLACK, smlt::FONT_STYLE_ITALIC);
     title_->set_anchor_point(0.5f, 1.0f);
     title_->move_to(window->width() / 2, window->height() - (32 * ui_scale()));
-
-    description_ = overlay_->ui->new_widget_as_label(
-        _T("Online play requires a Reality Jump account.\nPlease visit the following address\non another device to sign in")
-    );
-
-    description_->set_anchor_point(0.5f, 1.0f);
-    description_->set_font("Kanit", 30 * ui_scale(), smlt::FONT_WEIGHT_BOLD, smlt::FONT_STYLE_NORMAL);
-    description_->move_to(window->coordinate_from_normalized(0.5f, 0.75f));
 
     url_ = overlay_->ui->new_widget_as_label(_T("Please wait..."));
     url_->set_font("Kanit", 30 * ui_scale(), smlt::FONT_WEIGHT_BOLD, smlt::FONT_STYLE_NORMAL);
     url_->set_anchor_point(0.5f, 0.5f);
     url_->move_to(window->coordinate_from_normalized(0.5f, 0.5f));
-}
-
-void AuthScene::check_token(float dt) {
-    auto opts = get_options();
-
-    MEMORY_CHECKPOINT();
-
-    time_since_last_check_ += dt;
-    if(time_since_last_check_ > SIGNIN_REFRESH_IN_SECONDS) {
-        time_since_last_check_ = 0.0f;
-
-        std::string url = _F("{0}://signin.{1}/api/v1/codes/{2}/").format(opts->protocol(), opts->domain, code_);
-        auto pair = smlt::http::get(url);
-        auto resp = pair.first;
-        auto err = pair.second;
-
-        if(err == smlt::http::HTTP_NO_ERROR && resp.status_code == 200) {
-            auto content = resp.content;
-            auto json = smlt::json_parse(content);
-            auto is_active = json["is_active"]->to_bool();
-            if(!is_active) {
-                S_ERROR("Token has expired");
-                message_box(_T("Token has expired, please try again."), "Token Expired").then([&](MessageBoxResult) {
-                    scenes->activate("menu");
-                });
-            } else {
-                auto token_valid = !json["auth_token"]->is_null();
-                if(!token_valid) {
-                    S_INFO("Token not yet authorized");
-                    return;
-                } else {
-                    auto token = json["auth_token"]->to_str();
-                    if(token) {
-                        auto opts = get_options();
-                        opts->auth_token = token.value();
-                        opts->username = unicode(json["username"]->to_str().value_or(""), "utf-8");
-                        opts->save();
-                        scenes->activate("session_list");
-                    } else {
-                        S_ERROR("Couldn't get auth token");
-                        message_box(_T("Error getting authentication token"), "Auth Failed").then([&](MessageBoxResult) {
-                            scenes->activate("menu");
-                        });
-                    }
-                }
-            }
-        } else {
-            /* Bad times! */
-            S_ERROR("Failure checking token: {0}/{1}", err, resp.status_code);
-        }
-    }
-    MEMORY_CHECKPOINT();
 }
 
 void AuthScene::update(float dt) {
@@ -259,69 +136,20 @@ void AuthScene::update(float dt) {
             MEMORY_CHECKPOINT();
             /* Something went wrong! */
             message_box(
-                _T("Failed to authenticate"),
-                "Authentication failed"
+                "Couldn't reach DC99 Online.\nPlease try again in a moment.",
+                "DC99 Online"
             ).then([&](MessageBoxResult) {
                 // Make sure we hang up before returning to the menu
                 network_device_disconnect();
                 scenes->activate("menu");
             });
             MEMORY_CHECKPOINT();
-        } else {
-            signin_link_generated_ = true;
-            auto opts = get_options();
-            auto signin_url = _F("{0}://signin.{1}/{2}").format(opts->protocol(), opts->domain, code_);
-
-            uint8_t tmp[qrcodegen_BUFFER_LEN_MAX];
-            uint8_t buffer[qrcodegen_BUFFER_LEN_MAX];
-
-            qrcodegen_encodeText(
-                signin_url.c_str(),
-                tmp, buffer,
-                qrcodegen_Ecc_MEDIUM,
-                qrcodegen_VERSION_MIN,
-                qrcodegen_VERSION_MAX,
-                qrcodegen_Mask_AUTO,
-                true
-            );
-
-            int size = qrcodegen_getSize(buffer);
-
-            qr_code_image_ = overlay_->assets->new_texture(
-                32, 32, smlt::TEXTURE_FORMAT_RGBA_1US_4444
-            );
-
-            std::vector<uint16_t> new_data(32 * 32);
-
-            // uint16_t colour = ((14 >> 4) << 12) | ((67 >> 4) << 8) | ((119 >> 4) << 4) | 15;
-            uint16_t colour = 15;
-
-            for(auto y = 0; y < size; ++y) {
-                for(auto x = 0; x < size; ++x) {
-                    auto target_idx = (y * 32) + (x);
-                    if(qrcodegen_getModule(buffer, x, y)) {
-                        new_data[target_idx] = colour;
-                    } else {
-                        new_data[target_idx] = 0;
-                    }
-                }
-            }
-
-            qr_code_image_->set_data((uint8_t*) &new_data[0], new_data.size() * 2);
-            qr_code_ = overlay_->ui->new_widget_as_image(qr_code_image_);
-            qr_code_->scale_to(5.0f, 5.0f, 5.0f);
-            qr_code_->set_anchor_point(0.5f, 1.0f);
-            qr_code_->move_to(window->width() / 2, (window->height() / 2) - 32);
-
-            url_->set_text(signin_url);
         }
+        signin_link_generated_ = true;
         return;
     }
 
     MEMORY_CHECKPOINT();
-    /* We're not signed in, and nothing went wrong, so wait until we get authed */
-    check_token(dt);
-
     MEMORY_CHECKPOINT();
 
     if(handle_message_box_input()) {

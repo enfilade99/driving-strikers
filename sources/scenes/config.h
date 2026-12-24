@@ -34,7 +34,7 @@
 #if IS_NETDEMO_MODE
 #define ONLINE_PROTOCOL_ID (0x1998 + 3)
 #else
-#define ONLINE_PROTOCOL_ID 0x1999
+#define ONLINE_PROTOCOL_ID 0xDC990001   /* DC99: not compatible with retail's messages */
 #endif
 
 #define NETWORK_PORT 30099
@@ -123,6 +123,9 @@ struct GameConfig {
     std::shared_ptr<smlt::network::NetworkManager> network_manager;
     smlt::network::NetLoc server_address;
     smlt::optional<Stadium> chosen_stadium;
+
+    bool dedicated = false;                     /* DC99: a match server runs the game */
+    netmsg::GameConfigMessage start_message;    /* DC99: resent until everyone has it */
 
     /* We store the chat on the config, so history is retained
      * between matches - but also so we could potentially allow
