@@ -16,7 +16,7 @@
 #include "title.h"
 #include "../constants.h"
 #include "../voice.h"
-#include "../networking/dc99_online.h"
+#include "../dc99_debug.h"
 #include "stadiums.h"
 #include "clubs.h"
 #include "config.h"
@@ -55,21 +55,12 @@ void TitleScene::load() {
     sfx_navigate_ = smlt::get_app()->shared_assets->find_sound("SFXNavigate");
     sfx_confirm_ = smlt::get_app()->shared_assets->find_sound("SFXConfirm");
 
-#ifdef __DREAMCAST__
-#if !DISABLE_NETWORKING
-    start_network();   /* DC99: normally started by the logos already */
-
-    online_ = overlay_->ui->new_widget_as_label("");
-    online_->set_font("Kanit", 30 * ui_scale(), smlt::FONT_WEIGHT_BOLD, smlt::FONT_STYLE_NORMAL);
-    online_->set_anchor_point(0.5f, 0.5f);
-    online_->move_to(window->width() / 2, 28 * ui_scale());
-    online_->set_text_colour(smlt::Colour::WHITE);
-    online_->set_visible(false);
-#endif
-#endif
 }
 
 void TitleScene::activate() {
+    dc99_expect_done_in(0);
+    dc99_doing("title");
+    dc99_run_tests();
     initialize_music("", true, false, true);  /* Force the music to play on the title */
 
     // Inititalize ads once we've got the screen up and running */
@@ -317,13 +308,6 @@ void TitleScene::update(float dt) {
             scenes->activate("menu");
 #endif
         });
-    }
-
-    /* DC99: who's on, once we know. Nothing at all without a BBA or when the server is down */
-    if(online_ && online_info().reachable && !online_->is_visible()) {
-        const int n = online_info().players;
-        online_->set_text(n ? _F("DC99 ONLINE - {0} PLAYING").format(n) : std::string("DC99 ONLINE"));
-        online_->set_visible(true);
     }
 
     timer_ += dt;

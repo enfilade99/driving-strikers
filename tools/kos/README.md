@@ -9,3 +9,7 @@ The GitHub build applies these to the KallistiOS inside `kazade/dreamcast-sdk` a
 - Kept: TCP resend timer, TCP window start values, modem DSP timeout (console freeze), keyboard attach.
 - Left out: the BBA send fix (that bug came with a later KallistiOS), the poll() change (needs newer code),
   and the disc-reading change (not network).
+
+By DC99:
+- 05: `poll()` and the network thread could lock each other up for good when a packet arrived at the wrong moment.
+- 06: new thread stacks are filled with a pattern, so the debug screen can show how close any of them came to overflowing.

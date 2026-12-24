@@ -16,7 +16,7 @@
 #include "logo_parade.h"
 #include "../constants.h"
 #include "base/menu.h"
-#include "../networking/dc99_online.h"
+#include "../dc99_debug.h"
 
 void LogoParadeScene::load() {
     overlay_ = new_stage();
@@ -115,7 +115,7 @@ void LogoParadeScene::fade_in_out_image() {
     }
 
     if(counter_ == 0) {
-        start_network();
+        dc99_expect_done_in(45);
         assets_promise_ = smlt::cr_async(&load_menu_assets_1);
     } else if(counter_ == 1) {
         assets_promise_ = smlt::cr_async(&load_menu_assets_2);

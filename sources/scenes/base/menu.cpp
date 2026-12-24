@@ -1,3 +1,4 @@
+#include "../../dc99_debug.h"
 #include "../../constants.h"
 #include "menu.h"
 
@@ -177,6 +178,7 @@ void load_menu_assets_1() {
         flags.style = font.style;
 
         std::string name = smlt::Font::generate_name(font.family, flags.size, flags.weight, flags.style);
+        dc99_doing(name.c_str());
         if(!assets->find_font(name)) {
             auto newfnt = assets->new_font_from_family(font.family, flags, smlt::GARBAGE_COLLECT_NEVER);
             newfnt->set_name(name);
@@ -210,6 +212,7 @@ void load_menu_assets_2() {
     S_INFO("Loading sounds...");
 
     for(auto& snd: MENU_SOUNDS) {
+        dc99_doing(snd.path.str().c_str());
         smlt::SoundFlags flags;
         flags.stream_audio = false;
 
@@ -231,6 +234,7 @@ void load_menu_assets_2() {
 
     S_INFO("Loading meshes...");
     for(auto& msh: MENU_MESHES) {
+        dc99_doing(msh.path.str().c_str());
         if(!assets->find_mesh(msh.name)) {
             auto newtex = assets->new_mesh_from_file(
                 msh.path, smlt::VertexSpecification::DEFAULT, opts,
@@ -253,6 +257,7 @@ void load_menu_assets_3() {
     S_INFO("Loading images...");
 
     for(auto& tex: MENU_IMAGES) {
+        dc99_doing(tex.path.str().c_str());
         if(!assets->find_texture(tex.name)) {
             bool is_persistent = std::find_if(
              std::begin(PERSISTENT_TEXTURES),

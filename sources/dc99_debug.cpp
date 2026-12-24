@@ -1,0 +1,164 @@
+#include "dc99_debug.h"
+
+#ifndef __DREAMCAST__
+void dc99_debug_start() {}
+void dc99_run_tests() {}
+void dc99_doing(const char*) {}
+void dc99_expect_done_in(int) {}
+#else
+
+#include <cstdio>
+#include <cstring>
+#include <malloc.h>
+#include <cstdarg>
+#include <simulant/simulant.h>
+#include "networking/dc99_online.h"
+#include <kos.h>
+#include <dc/biosfont.h>
+#include "version.h"
+
+extern volatile unsigned long dc99_frame_counter;
+extern "C" {
+    /* tools/kos/06-stack-watch.patch: least free stack any finished thread had, and which one */
+    extern volatile uint32_t dc99_stack_low;
+    extern char dc99_stack_low_name[];
+}
+
+static char DOING[64] = "starting";
+static volatile uint64_t DUE = 0;
+
+void dc99_doing(const char* what) {
+    const size_t n = strlen(what);
+    snprintf(DOING, sizeof(DOING), "%s", n < sizeof(DOING) ? what : what + n - sizeof(DOING) + 1);
+}
+
+void dc99_expect_done_in(int seconds) {
+    DUE = seconds ? timer_ms_gettime64() + seconds * 1000 : 0;
+}
+
+/* Draws straight into the picture the TV is showing right now, below the top edge */
+static int LINE = 0;
+static void line(const char* fmt, ...) {
+    char text[64];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(text, sizeof(text), fmt, args);
+    va_end(args);
+    text[50] = 0;
+    printf("DC99DBG %s\n", text);
+
+    if(LINE > 16) return;
+    const uint32_t shown = *(volatile uint32_t*) 0xa05f8050 & 0x7fffff;
+    uint16_t* at = (uint16_t*) (0xa5000000 + shown) + (24 + 26 * LINE++) * 640 + 20;
+    char padded[52];
+    snprintf(padded, sizeof(padded), "%-50s", text);
+    bfont_set_foreground_color(0xffff);
+    bfont_set_background_color(0x0010);
+    bfont_draw_str(at, 640, true, padded);
+}
+
+static void head(const char* why) {
+    LINE = 0;
+    struct mallinfo mi = mallinfo();
+    line("DC99: %s", why);
+    line("build %s  frame %lu  %lus", DC99_BUILD, dc99_frame_counter, (unsigned long) (timer_ms_gettime64() / 1000));
+    line("doing: %s", DOING);
+    line("mem used %dk of %dk  stack low %lu %s", mi.uordblks / 1024, mi.arena / 1024,
+         (unsigned long) dc99_stack_low, dc99_stack_low_name);
+}
+
+static int show_thread(kthread_t* t, void*) {
+    if(strcmp(t->label, "[idle]") == 0 || strcmp(t->label, "[reaper]") == 0 || t == thd_current) return 0;
+    line("%d %.10s %d %08lx %08lx %.14s", (int) t->tid, t->label, (int) t->state,
+         (unsigned long) t->context.pc, (unsigned long) t->context.pr, t->wait_msg ? t->wait_msg : "");
+    return 0;
+}
+
+static void on_crash(irq_t code, irq_context_t* c, void*) {
+    static bool again = false;
+    if(!again) {
+        again = true;
+        head("CRASH - please take a photo");
+        line("code %x  in %s", (unsigned) code, thd_current ? thd_current->label : "?");
+        line("pc %08lx  pr %08lx  sp %08lx", (unsigned long) c->pc, (unsigned long) c->pr, (unsigned long) c->r[15]);
+        for(int i = 0; i < 12; i += 4) {
+            line("r%-2d %08lx %08lx %08lx %08lx", i, (unsigned long) c->r[i], (unsigned long) c->r[i + 1],
+                 (unsigned long) c->r[i + 2], (unsigned long) c->r[i + 3]);
+        }
+        /* Return addresses still on the stack: roughly who called whom */
+        const uint32_t sp = c->r[15] & ~3u;
+        if(sp >= 0x8c010000 && sp < 0x8cfff000) {
+            uint32_t found[4] = {0}; int n = 0;
+            extern char etext;
+            for(uint32_t p = sp; p < sp + 1600 && p < 0x8cfffffc; p += 4) {
+                const uint32_t v = *(uint32_t*) p;
+                if(v <= 0x8c010000 || v >= (uint32_t) &etext || (v & 1)) continue;
+                found[n++] = v;
+                if(n == 4) {
+                    line("< %08lx %08lx %08lx %08lx", (unsigned long) found[0], (unsigned long) found[1],
+                         (unsigned long) found[2], (unsigned long) found[3]);
+                    n = 0;
+                    memset(found, 0, sizeof(found));
+                }
+            }
+        }
+    }
+    for(;;) {}   /* keep the picture */
+}
+
+static void* watch(void*) {
+    unsigned long last = 0;
+    int still = 0;
+    for(;;) {
+        thd_sleep(500);
+        const unsigned long f = dc99_frame_counter;
+        still = f == last ? still + 1 : 0;
+        last = f;
+        const bool late = DUE && timer_ms_gettime64() > DUE;
+        /* 15 s without a picture; again every 5 s, in case it was only slow */
+        if((still >= 30 && still % 10 == 0) || (late && still < 30)) {
+            head(late && still < 30 ? "STUCK LOADING - please take a photo" : "FROZEN - please take a photo");
+            thd_each(show_thread, nullptr);
+            if(late) DUE = timer_ms_gettime64() + 1000;
+        }
+    }
+    return nullptr;
+}
+
+/* For our own testing: a file assets/dc99/test.txt on the disc holding one of these words */
+void dc99_run_tests() {
+    static bool ran = false;
+    auto app = smlt::get_app();
+    if(ran || !app->vfs->locate_file("assets/dc99/test.txt")) return;
+    ran = true;
+    std::string what;
+    *app->vfs->read_file("assets/dc99/test.txt") >> what;
+    printf("DC99TEST %s\n", what.c_str());
+
+    if(what == "crash") {
+        thd_sleep(1000);
+        *(volatile uint32_t*) 0x3 = 1;
+    } else if(what == "freeze") {
+        for(;;) thd_sleep(100);
+    } else if(what == "net") {
+        smlt::cr_async([]() {
+            int bad = 0;
+            for(int i = 1; i <= 2000; ++i) {
+                if(!find_server()) ++bad;
+                if(i % 25 == 0) printf("DC99TEST %d asked, %d failed, stack low %lu %s\n", i, bad,
+                                       (unsigned long) dc99_stack_low, dc99_stack_low_name);
+            }
+            printf("DC99TEST net done\n");
+        });
+    }
+}
+
+void dc99_debug_start() {
+    irq_set_handler(EXC_UNHANDLED_EXC, on_crash, nullptr);
+    kthread_attr_t attr = {};
+    attr.create_detached = true;
+    attr.prio = 2;          /* above everything the game runs */
+    attr.label = "dc99watch";
+    thd_create_ex(&attr, watch, nullptr);
+}
+#endif

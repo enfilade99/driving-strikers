@@ -292,6 +292,7 @@ static void start() {
 
 #include "options.h"
 #include "networking/dc99_online.h"
+#include "dc99_debug.h"
 #include <sstream>
 #include "input.h"
 #include "dc99_server.h"
@@ -700,6 +701,8 @@ int main(int argc, char* argv[]) {
 #endif
 #ifdef DC99_SCREEN_LOG
     dc99::start();
+#else
+    dc99_debug_start();
 #endif
     void* platform_state = nullptr;
 #endif

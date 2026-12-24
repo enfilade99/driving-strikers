@@ -1,0 +1,52 @@
+diff --git a/kernel/thread/thread.c b/kernel/thread/thread.c
+index f622651f..328477b5 100644
+--- a/kernel/thread/thread.c
++++ b/kernel/thread/thread.c
+@@ -443,6 +443,9 @@ kthread_t *thd_create_ex(const kthread_attr_t *restrict attr,
+                     return NULL;
+                 }
+ 
++                for(uint32_t i = 0; i < real_attr.stack_size / 4; ++i)
++                    ((uint32_t *)nt->stack)[i] = DC99_FILL;
++
+                 /* Since we allocated the stack, we own the stack! */
+                 nt->flags |= THD_OWNS_STACK;
+             }
+@@ -526,6 +529,25 @@ kthread_t *thd_create(bool detach, void *(*routine)(void *), void *param) {
+ 
+ /* Given a thread id, this function removes the thread from
+    the execution chain. */
++/* DC99: new stacks are filled with a pattern, and the least that any thread had
++   left when it finished is kept for the debug screen. */
++#define DC99_FILL 0xdc99dc99
++volatile uint32_t dc99_stack_low = 0xffffffff;
++char dc99_stack_low_name[KTHREAD_LABEL_SIZE] = "";
++
++static void dc99_check_stack(const kthread_t *thd) {
++    const uint32_t *s = (const uint32_t *)thd->stack;
++    uint32_t n = 0;
++
++    while(n * 4 < thd->stack_size && s[n] == DC99_FILL)
++        ++n;
++
++    if(n * 4 < dc99_stack_low) {
++        dc99_stack_low = n * 4;
++        memcpy(dc99_stack_low_name, thd->label, KTHREAD_LABEL_SIZE);
++    }
++}
++
+ int thd_destroy(kthread_t *thd) {
+     kthread_tls_kv_t *i, *i2;
+ 
+@@ -563,8 +585,10 @@ int thd_destroy(kthread_t *thd) {
+     }
+ 
+     /* Free its stack (if we're managing it). */
+-    if(thd->flags & THD_OWNS_STACK)
++    if(thd->flags & THD_OWNS_STACK) {
++        dc99_check_stack(thd);
+         free(thd->stack);
++    }
+ 
+     /* Free static TLS segment (if it hasn't been disabled for the thread). */
+     if(!(thd->flags & THD_DISABLE_TLS))

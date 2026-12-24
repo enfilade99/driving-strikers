@@ -3,3 +3,4 @@
 static inline const char* get_game_version() {
    return "@REVISION@";
 }
+#define DC99_BUILD "@REVISION@"

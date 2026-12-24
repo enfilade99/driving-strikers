@@ -17,8 +17,3 @@ std::vector<std::string> read_server_list(const std::string& file_contents);
 bool find_server();
 
 const OnlineInfo& online_info();
-
-/* Dreamcast: starts the network hardware on its own thread while the logos are up (with a BBA,
- * getting an address can take seconds), then looks for the server */
-void start_network();
-bool network_started();
