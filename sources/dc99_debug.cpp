@@ -68,10 +68,33 @@ static void head(const char* why) {
          (unsigned long) dc99_stack_low, dc99_stack_low_name);
 }
 
+/* Return addresses still on a stack: roughly who called whom, newest first */
+extern "C" char etext;
+static void callers(uint32_t sp, int most) {
+    char text[64] = "<";
+    int n = 0;
+    sp &= ~3u;
+    if(sp < 0x8c010000 || sp > 0x8cfff000) return;
+    for(uint32_t p = sp; p < sp + 2400 && p < 0x8cfffffc && n < most; p += 4) {
+        const uint32_t v = *(uint32_t*) p;
+        if(v <= 0x8c010000 || v >= (uint32_t) &etext || (v & 1)) continue;
+        /* the instruction two before a return address is a call: jsr @rn, bsr or bsrf */
+        const uint16_t op = *(uint16_t*) (v - 4);
+        if((op & 0xf0ff) != 0x400b && (op & 0xf000) != 0xb000 && (op & 0xf0ff) != 0x0003) continue;
+        snprintf(text + strlen(text), sizeof(text) - strlen(text), " %lx", (unsigned long) v);
+        if(++n % 5 == 0) {
+            line("%s", text);
+            strcpy(text, "<");
+        }
+    }
+    if(n % 5) line("%s", text);
+}
+
 static int show_thread(kthread_t* t, void*) {
     if(strcmp(t->label, "[idle]") == 0 || strcmp(t->label, "[reaper]") == 0 || t == thd_current) return 0;
     line("%d %.10s %d %08lx %08lx %.14s", (int) t->tid, t->label, (int) t->state,
          (unsigned long) t->context.pc, (unsigned long) t->context.pr, t->wait_msg ? t->wait_msg : "");
+    callers(t->context.r[15], 10);
     return 0;
 }
 
@@ -86,23 +109,7 @@ static void on_crash(irq_t code, irq_context_t* c, void*) {
             line("r%-2d %08lx %08lx %08lx %08lx", i, (unsigned long) c->r[i], (unsigned long) c->r[i + 1],
                  (unsigned long) c->r[i + 2], (unsigned long) c->r[i + 3]);
         }
-        /* Return addresses still on the stack: roughly who called whom */
-        const uint32_t sp = c->r[15] & ~3u;
-        if(sp >= 0x8c010000 && sp < 0x8cfff000) {
-            uint32_t found[4] = {0}; int n = 0;
-            extern char etext;
-            for(uint32_t p = sp; p < sp + 1600 && p < 0x8cfffffc; p += 4) {
-                const uint32_t v = *(uint32_t*) p;
-                if(v <= 0x8c010000 || v >= (uint32_t) &etext || (v & 1)) continue;
-                found[n++] = v;
-                if(n == 4) {
-                    line("< %08lx %08lx %08lx %08lx", (unsigned long) found[0], (unsigned long) found[1],
-                         (unsigned long) found[2], (unsigned long) found[3]);
-                    n = 0;
-                    memset(found, 0, sizeof(found));
-                }
-            }
-        }
+        callers(c->r[15], 16);
     }
     for(;;) {}   /* keep the picture */
 }
@@ -138,7 +145,7 @@ void dc99_run_tests() {
 
     if(what == "crash") {
         thd_sleep(1000);
-        *(volatile uint32_t*) 0x3 = 1;
+        asm volatile(".word 0xfffd");
     } else if(what == "freeze") {
         for(;;) thd_sleep(100);
     } else if(what == "net") {
