@@ -56,6 +56,7 @@ jobs:
         run: |
           mkdir -p /tmp/s && cp -r out/. /tmp/s/ && mkdir -p /tmp/s/game/assets && cp -r disc/assets/dc99 /tmp/s/game/assets/ && cd /tmp/s
           echo '{"public_host": "127.0.0.1", "results": "/tmp/s/results.jsonl"}' > c.json
+          (sleep 5 | HOME=/tmp/s LD_LIBRARY_PATH=game timeout 8 game/driving-strikers --dc99-port 30105 2>&1 | tail -15) || true
           python3 -u ds_lobby.py c.json > log.txt 2>&1 & sleep 2
           python3 - <<'P'
           import json, urllib.request as u
@@ -65,6 +66,6 @@ jobs:
           r = json.loads(post("/ds/rooms", t))["id"]
           print("room", r, "pass is", len(post(f"/ds/rooms/{r}/join", t)), "bytes")
           P
-          cat /tmp/s/log.txt
+
       - uses: actions/upload-artifact@v4
         with: {name: ds-server-arm64, path: out/}
