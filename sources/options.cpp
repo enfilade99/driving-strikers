@@ -151,7 +151,7 @@ bool Options::save() {
     S_INFO("Writing {0} bytes to VMU at {1}", pkg_size, p);
 
     fs_unlink(cp);
-    file_t f = fs_open(cp, O_WRONLY);
+    file_t f = fs_open(cp, O_WRONLY | O_META);
     if(f != FILEHND_INVALID) {   /* DC99: a failed open is -1, which counted as success */
         if(fs_write(f, (const char*) pkg_out, pkg_size) < 0) {
             S_ERROR("Couldn't write VMU file");
@@ -159,6 +159,7 @@ bool Options::save() {
             S_INFO("File written");
         }
         fs_close(f);
+        free(pkg_out);
     } else {
         S_ERROR("Couldn't write to VMU at {0}", p);
     }
@@ -219,7 +220,9 @@ bool Options::reload(bool force) {
 
 #ifdef __DREAMCAST__
     std::string json_data;
-    file_t f = fs_open(path->c_str(), O_RDONLY);
+    /* DC99: newer KOS hides the VMU header unless asked not to (O_META). Without this, settings
+     * were written but could never be read back */
+    file_t f = fs_open(path->c_str(), O_RDONLY | O_META);
     if(f != FILEHND_INVALID) {
         int total = fs_total(f);
         if(total != -1) {
