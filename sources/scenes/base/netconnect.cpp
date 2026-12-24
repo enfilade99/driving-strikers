@@ -9,6 +9,7 @@
 #include <kos/net.h>
 #include <kos/thread.h>
 extern "C" void eth_init(void);
+extern "C" int net_dhcp_request(uint32_t required_address);
 
 bool has_lan_adapter() {
     static int found = -1;
