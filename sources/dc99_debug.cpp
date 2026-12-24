@@ -132,9 +132,9 @@ static void* watch(void*) {
         still = f == last ? still + 1 : 0;
         last = f;
         const bool late = DUE && timer_ms_gettime64() > DUE;
-        /* 15 s without a picture; again every 5 s, in case it was only slow */
-        if((still >= 30 && still % 10 == 0) || (late && still < 30)) {
-            head(late && still < 30 ? "STUCK LOADING - please take a photo" : "FROZEN - please take a photo");
+        /* 40 s without a picture (loading a stadium can take a while); again every 5 s */
+        if((still >= 80 && still % 10 == 0) || (late && still < 80)) {
+            head(late && still < 80 ? "STUCK LOADING - please take a photo" : "FROZEN - please take a photo");
             thd_each(show_thread, nullptr);
             if(late) DUE = timer_ms_gettime64() + 1000;
         }

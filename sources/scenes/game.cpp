@@ -41,6 +41,7 @@
 #include "../networking/http/client.h"
 #include "../dc99_server.h"
 #include "../voice.h"
+#include "../dc99_debug.h"
 #include "vmu_screen.h"
 
 /* Broadcast snapshots X times per second */
@@ -773,6 +774,7 @@ GameScene::GameScene(smlt::Window *window):
 }
 
 void GameScene::load() {
+    dc99_doing("loading a match");
     /* We disable the ping thread to avoid erratic network behaviour, particularly
      * on Dreamcast. */
     set_game_discoverable(false);
@@ -2749,6 +2751,7 @@ void GameScene::on_mouse_down(const smlt::MouseEvent&) {
 }
 
 void GameScene::activate() {
+    dc99_doing("in a match");
     MEMORY_CHECKPOINT();
 
     snapshot_time_ = 0.0f;
@@ -2963,6 +2966,7 @@ void GameScene::quit_match() {
 }
 
 void GameScene::leave_match() {
+    dc99_doing("leaving a match");
     // make sure any of our fiddling with the time scale is reverted
     app->time_keeper->set_time_scale(1.0f);
 

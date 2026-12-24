@@ -152,3 +152,19 @@ Everything in the online build plus the below. Same message format, so one Pi se
   next to it, laid out like the disc, adds or replaces files. Uses the public address, so it needs the router ports open first.
 - .dcp: not possible, Universal Dreamcast Patcher 2 only patches GDI/CUE/CHD, and this game is a CDI.
 - Before release: remove the debug readouts, pick the camera, open router ports (TCP 8099, UDP 30100-30103).
+
+### Dec 24, evening: first hardware boot of the everything build, and the fixes
+- Adam's console froze on LOADING once (BBA, build e50c6dd). A second try without the network cable gave a black screen. Cause of
+  the freeze NOT proven: 25 cold boots of that build in the emulator were all fine.
+- The black screen: KOS asks for a network address before the game starts and waits up to 60 s without a cable. Every
+  earlier build did this too. Now nothing touches the network until ONLINE is picked (start_lan() in netconnect.cpp). Adam wants it
+  that way: no automatic connecting.
+- Found in KOS: poll() and the network thread could lock each other up for good. That build was the first to use poll().
+  Fixed in tools/kos/05-poll-deadlock.patch. Worth passing on to the KOS people.
+- Modem: dialling and login run on their own thread. The login had no time limit, so a bad line could freeze the game for good.
+- Crash and freeze screen (sources/dc99_debug.cpp): a crash, 40 s without a picture, or boot logos over 45 s put a blue text screen
+  on the TV. Look up the addresses in funcs.txt of the same build (the build number is on the screen).
+  Testing: a disc file assets/dc99/test.txt holding crash, freeze or net.
+- Rankings: X in the game list. Counted by the lobby from results.jsonl, only matches with people on both sides (3/1/0 points).
+  http://PI:8099/ is a plain web page with who's playing, rankings and results that the Dreamcast browser can show; /ds/table is JSON.
+  Names are not protected by a password, so somebody could play under another name.
