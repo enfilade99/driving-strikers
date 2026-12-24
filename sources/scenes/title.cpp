@@ -61,11 +61,9 @@ void TitleScene::load() {
 
     online_ = overlay_->ui->new_widget_as_label("");
     online_->set_font("Kanit", 30 * ui_scale(), smlt::FONT_WEIGHT_BOLD, smlt::FONT_STYLE_NORMAL);
-    online_->set_anchor_point(0.5f, 1.0f);
-    online_->move_to(window->width() / 2, window->height() - (28 * ui_scale()));
+    online_->set_anchor_point(0.5f, 0.5f);
+    online_->move_to(window->width() / 2, 28 * ui_scale());
     online_->set_text_colour(smlt::Colour::WHITE);
-    online_->set_background_colour(smlt::Colour(0.0f, 0.0f, 0.0f, 0.35f));
-    online_->set_padding(16, 16, 2, 2);
     online_->set_visible(false);
 #endif
 #endif

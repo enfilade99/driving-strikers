@@ -457,6 +457,15 @@ private:
         float window = 0, ping_ms = 0, worst_ping_ms = 0, worst_gap_ms = 0;
     } net_;
     void update_net_readout(float dt);
+
+    /* DC99: a line that's too slow for everything we send builds up a queue, which shows as ping that
+     * climbs and stays high. Then send half as much, both ways, until the queue is gone */
+    struct {
+        bool slow = false;
+        float best_ms = 0.0f, since = 0.0f, hold = 3.0f;
+    } line_;
+    void watch_line(float dt);
+    uint32_t snapshots_sent_ = 0;
     smlt::ui::Label* net_label_ = nullptr;
     void note_snapshot_arrival(const netmsg::SnapshotMessage& msg);
 
@@ -473,6 +482,7 @@ private:
         float y = 0.0f;
         float jump = 0.0f;
         float boost = 0.0f;
+        bool slow_line = false;
         uint8_t jump_count = 0;   /* DC99 */
         float jump_time = 0.0f;
     };

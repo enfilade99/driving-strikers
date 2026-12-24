@@ -1326,6 +1326,12 @@ void GameScene::load() {
         time_remaining_in_seconds_ = config->length_in_seconds;
     }
 
+    if(time_label_) {   /* DC99: said 00:00 until kick-off */
+        char clock[8];
+        snprintf(clock, sizeof(clock), "%02d:%02d", (int(time_remaining_in_seconds_) / 60) % 100, int(time_remaining_in_seconds_) % 60);
+        time_label_->set_text(clock);
+    }
+
     S_DEBUG("Spawning {0} cars", config->car_count);
 
     MEMORY_CHECKPOINT();
@@ -2000,7 +2006,9 @@ void GameScene::handle_server_messages() {
                     client_inputs_[cid].rtrigger = unpack_float(message->rtrigger);
                     client_inputs_[cid].x = unpack_float(message->x);
                     client_inputs_[cid].y = unpack_float(message->y);
-                    client_inputs_[cid].boost = unpack_float(message->boost);
+                    /* DC99: the top bit says the player's line can't keep up, see watch_line() */
+                    client_inputs_[cid].slow_line = message->boost < 0;
+                    client_inputs_[cid].boost = unpack_float(message->boost & 0x7F);
                     /* DC99: jumps arrive as a running count; a press stays live for 0.1s */
                     if(message->jump != client_inputs_[cid].jump_count) {
                         client_inputs_[cid].jump_count = message->jump;
@@ -2553,14 +2561,34 @@ void GameScene::update_playback(float dt) {
     playback_delay_ = quickest - play_offset_;
 }
 
+void GameScene::watch_line(float dt) {
+    if(!net_.ping_ms) return;
+    auto& l = line_;
+    l.since += dt;
+
+    /* Lowest ping seen, creeping up slowly in case the route itself changed */
+    l.best_ms = l.best_ms ? std::min(l.best_ms + 0.5f * dt, net_.ping_ms) : net_.ping_ms;
+    const float queue_ms = net_.ping_ms - l.best_ms;
+
+    if(!l.slow && queue_ms > 120.0f) {
+        /* Back so soon after trying full speed again? Then wait longer before the next try */
+        l.hold = l.since < 10.0f ? std::min(l.hold * 2.0f, 60.0f) : 3.0f;
+        l.slow = true;
+        l.since = 0.0f;
+    } else if(l.slow && queue_ms < 40.0f && l.since > l.hold) {
+        l.slow = false;
+        l.since = 0.0f;
+    }
+}
+
 /* DC99: once a second, the state of the connection (on screen if the cheat was entered) */
 void GameScene::update_net_readout(float dt) {
     if((net_.window += dt) < 1.0f) return;
     int lost = net_.expected > net_.got ? int(100.0f * float(net_.expected - net_.got) / float(net_.expected) + 0.5f) : 0;
     char buf[96];
-    snprintf(buf, sizeof(buf), "ping %d (worst %d)  lost %d%%  gap %d  lead %d  off %.1f/%.1f",
+    snprintf(buf, sizeof(buf), "ping %d (worst %d)  lost %d%%  gap %d  lead %d  off %.1f/%.1f%s",
              int(net_.ping_ms + 0.5f), int(net_.worst_ping_ms + 0.5f), lost, int(net_.worst_gap_ms + 0.5f),
-             int(lead_ms_), predicted_[1 + my_car_].worst_error, predicted_[0].worst_error);
+             int(lead_ms_), predicted_[1 + my_car_].worst_error, predicted_[0].worst_error, line_.slow ? "  half rate" : "");
     for(auto& p: predicted_) p.worst_error = 0.0f;
     printf("DC99NET %s\n", buf);
     if(net_label_) net_label_->set_text(buf);
@@ -2575,7 +2603,8 @@ void GameScene::note_snapshot_arrival(const netmsg::SnapshotMessage& msg) {
     uint64_t now = app->time_keeper->now_in_us();
 
     if(net_.last_packet && packet_number > net_.last_packet) {
-        net_.expected += packet_number - net_.last_packet;
+        const uint32_t step = packet_number - net_.last_packet;
+        net_.expected += line_.slow ? (step + 1) / 2 : step;
         net_.got++;
     }
     if(packet_number > net_.last_packet) net_.last_packet = packet_number;
@@ -3585,8 +3614,10 @@ void GameScene::send_client_input_if_necessary(float dt) {
     }
 
     time_since_last_input_broadcast_ += dt;
-    if(time_since_last_input_broadcast_ >= INPUT_SNAPSHOT_RATE) {
-        time_since_last_input_broadcast_ -= INPUT_SNAPSHOT_RATE;
+    watch_line(dt);
+    const float every = INPUT_SNAPSHOT_RATE * (line_.slow ? 2.0f : 1.0f);
+    if(time_since_last_input_broadcast_ >= every) {
+        time_since_last_input_broadcast_ -= every;
 
         netmsg::ClientInputMessage msg;
 
@@ -3603,7 +3634,8 @@ void GameScene::send_client_input_if_necessary(float dt) {
         msg.rtrigger = pack_float(rtrigger);
         msg.x = pack_float(x);
         msg.y = pack_float(y);
-        msg.boost = pack_float(boost);
+        msg.boost = pack_float(std::max(0.0f, boost));
+        if(line_.slow) msg.boost = int8_t(uint8_t(msg.boost) | 0x80);
         msg.jump = jumps_pressed_;
         input_sent_us_[msg.sequence % INPUT_HISTORY] = app->time_keeper->now_in_us();
         input_sent_tick_[msg.sequence % INPUT_HISTORY] = tick_;
@@ -3616,7 +3648,7 @@ void GameScene::send_client_input_if_necessary(float dt) {
         );
     }
 
-    if(time_since_last_input_broadcast_ > (INPUT_SNAPSHOT_RATE * 3)) {
+    if(time_since_last_input_broadcast_ > (every * 3)) {
         S_WARN_ONCE("Couldn't keep up with input snapshots. Resetting timer...");
         time_since_last_input_broadcast_ = 0.0f;
     }
@@ -3636,7 +3668,9 @@ void GameScene::broadcast_snapshot_if_necessary(float dt) {
         assert(config->network_manager->has_server());
 
         /* Only send snapshots to clients who are ready and waiting */
+        ++snapshots_sent_;
         for(auto& cid: ready_clients_) {
+            if(client_inputs_[cid].slow_line && (snapshots_sent_ & 1)) continue;
             msg.input_ack = last_received_client_inputs_[cid];
             msg.ack_age = std::min(255, int(uint16_t(tick_ - input_received_tick_[cid])));
             config->network_manager->server()->send(netmsg::SnapshotMessage::MessageID, msg, cid);
