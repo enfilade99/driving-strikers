@@ -146,8 +146,7 @@ void dc99_run_tests() {
 
     if(what == "crash") {
         thd_sleep(1000);
-        trapa_set_handler(77, on_crash, nullptr);
-        asm volatile("trapa #77");
+        asm volatile(".word 0xfffd");
     } else if(what == "freeze") {
         for(;;) thd_sleep(100);
     } else if(what == "net") {
