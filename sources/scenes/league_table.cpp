@@ -181,7 +181,7 @@ void LeagueTable::next_match() {
     float duration = 3.5f;
 #else
     auto sound = smlt::get_app()->shared_assets->find_sound("SFXConfirm");
-    float duration = 1.0f;
+    float duration = 0.35f;
 #endif
     if(sound) {
         camera_->play_sound(sound);

@@ -309,7 +309,7 @@ void TitleScene::update(float dt) {
         const float duration = 3.0f;
 #else
         const char* sound_effect = "SFXConfirm";
-        const float duration = 1.0f;
+        const float duration = 0.35f;
 #endif
 
         auto sound = smlt::get_app()->shared_assets->find_sound(sound_effect);

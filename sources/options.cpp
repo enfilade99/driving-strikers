@@ -180,12 +180,38 @@ bool Options::save() {
     return true;
 }
 
-bool Options::reload() {
+#ifdef __DREAMCAST__
+static void apply_video_mode(Options* opts) {
+    int region = flashrom_get_region();
+    int cable = vid_check_cable();
+    if(region == FLASHROM_REGION_EUROPE && cable != CT_VGA) {
+        /* If we're PAL + !VGA and we're supposed to be at 60hz, then switch now */
+        if(opts->sixty_hz && ((vid_mode->flags & VID_PAL) == VID_PAL)) {
+            vid_set_mode(DM_640x480_NTSC_IL, PM_RGB565);
+        } else if(!opts->sixty_hz && !(vid_mode->flags & VID_PAL)) {
+            vid_set_mode(DM_640x480_PAL_IL, PM_RGB565);
+        }
+    }
+}
+#endif
+
+bool Options::reload(bool force) {
     auto path = save_file_path();
 
     if(!path) {
         return false;
     }
+
+#ifdef __DREAMCAST__
+    /* DC99: reading a VMU takes a good part of a second and the game stands still
+     * meanwhile. The menus did it every time they opened, for what is already in memory */
+    static std::string loaded_from;
+    if(!force && loaded_from == path.value()) {
+        apply_video_mode(this);
+        return true;
+    }
+    loaded_from.clear();
+#endif
 
 
 #ifdef __DREAMCAST__
@@ -303,16 +329,8 @@ bool Options::reload() {
     }
 
 #ifdef __DREAMCAST__
-    int region = flashrom_get_region();
-    int cable = vid_check_cable();
-    if(region == FLASHROM_REGION_EUROPE && cable != CT_VGA) {
-        /* If we're PAL + !VGA and we're supposed to be at 60hz, then switch now */
-        if(opts->sixty_hz && ((vid_mode->flags & VID_PAL) == VID_PAL)) {
-            vid_set_mode(DM_640x480_NTSC_IL, PM_RGB565);
-        } else if(!opts->sixty_hz && !(vid_mode->flags & VID_PAL)) {
-            vid_set_mode(DM_640x480_PAL_IL, PM_RGB565);
-        }
-    }
+    loaded_from = path.value();
+    apply_video_mode(opts);
 #endif
 
     return true;

@@ -3395,8 +3395,9 @@ void GameScene::reset_pitch(float teleport_delay) {
     }
 
     auto sound = stage_->assets->find_sound("Whistle");
-    /* DC99: was positional with a 1 unit range, which made it silent */
-    stage_camera_->play_sound(sound, smlt::AUDIO_REPEAT_NONE, smlt::DISTANCE_MODEL_AMBIENT);
+    /* DC99: left positional, so all but silent, as in retail. The countdown sound already
+     * ends with a whistle and this 7 kHz one is piercing on top of it */
+    stage_camera_->play_sound(sound);
 }
 
 smlt::Vec3 GameScene::calc_starting_position(int car_index) {

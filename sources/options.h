@@ -56,7 +56,7 @@ struct Options {
 
     /* Reload the config file, returning false if it doesn't exist
      * or couldn't be loaded */
-    bool reload();
+    bool reload(bool force=false);
 
 #ifdef __DREAMCAST__
     std::string vmu_path;

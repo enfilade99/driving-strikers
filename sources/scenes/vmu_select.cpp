@@ -35,7 +35,7 @@ void VMUSelect::load_vmu(bool reset_hz) {
     ).format(letter, p + 1);
 
     /* Load any existing options */
-    if(!get_options()->reload()) {
+    if(!get_options()->reload(true)) {
         /* Save if there weren't any */
         get_options()->save();
     }
@@ -44,7 +44,7 @@ void VMUSelect::load_vmu(bool reset_hz) {
         /* Set sixty_hz to false, save it, and then reload to trigger a video reset */
         get_options()->sixty_hz = false;
         get_options()->save();
-        get_options()->reload();
+        get_options()->reload(true);
     }
 #endif
 }

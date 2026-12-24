@@ -490,7 +490,7 @@ protected:
             return false;
         }
 
-        transition_opacity_ -= (dt * 2.0f);
+        transition_opacity_ -= (dt * 8.0f);   /* DC99: was half a second */
         if(transition_opacity_ <= 0.0f) {
             transition_callback_();
             return true;

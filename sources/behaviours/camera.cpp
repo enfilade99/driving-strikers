@@ -47,7 +47,10 @@ void CameraBehaviour::update(float dt) {
     }
 
     /* Simple logic, follow the ball! */
-    float speed = smlt::fast_sqrt(1.0f - __builtin_powf(0.95f, dt));
+    /* DC99: this was sqrt(1 - 0.95^dt), which follows faster the higher the frame rate.
+     * Same speed at any frame rate now, matched to retail on Dreamcast (about 22 fps) */
+    const float follow_per_second = 1.08f;
+    float speed = 1.0f - __builtin_expf(-follow_per_second * dt);
     const float height = 50.0f;
     const float zdist = -70.0f;
 

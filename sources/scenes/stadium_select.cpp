@@ -245,7 +245,7 @@ void StadiumSelect::update(float dt) {
 
     if(carousel_) {
         carousel_->rotate_to(
-            carousel_->rotation().slerp(target_rotation_, 10.0f * dt)
+            carousel_->rotation().slerp(target_rotation_, std::min(1.0f, 16.0f * dt))
         );
     }
 
@@ -284,7 +284,7 @@ void StadiumSelect::select() {
     selected_stadium_ = i;
 
     auto sound = smlt::get_app()->shared_assets->find_sound("SFXConfirm");
-    float duration = 1.0f;
+    float duration = 0.35f;
 
 #ifdef USE_VOICES
     duration = 2.0f;

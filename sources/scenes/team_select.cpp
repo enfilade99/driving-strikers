@@ -273,7 +273,7 @@ void TeamSelect::update(float dt) {
 
     if(carousel_) {
         carousel_->rotate_to(
-            carousel_->rotation().slerp(target_rotation_, 10.0f * dt)
+            carousel_->rotation().slerp(target_rotation_, std::min(1.0f, 16.0f * dt))
         );
     }
 
@@ -310,7 +310,7 @@ void TeamSelect::select() {
         auto sound = smlt::get_app()->shared_assets->find_sound(
             "SFXConfirm"
         );
-        float duration = 1.0f;
+        float duration = 0.35f;
 #endif
         if(sound) {
             camera_->play_sound(sound);
@@ -341,7 +341,7 @@ void TeamSelect::select() {
             float duration = 1.5f;
 #else
             auto sound_name = "SFXConfirm";
-            float duration = 0.5f;
+            float duration = 0.15f;
 #endif
 
             auto sound = smlt::get_app()->shared_assets->find_sound(
