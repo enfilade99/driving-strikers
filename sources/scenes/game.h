@@ -334,6 +334,34 @@ private:
     int arrivals_ = 0;
     float play_clock_ = 0.0f, play_offset_ = -100.0f;
     void update_playback(float dt);
+
+    /* DC99: prediction. See game_prediction.cpp */
+    struct Predicted {
+        struct Past { smlt::Vec3 raw, fix_v, fix_s; float yaw = 0, fix_yaw = 0; };
+        static const int PAST = 64;
+        Past past[PAST];                   /* by tick */
+        smlt::Vec3 fix_p, fix_v, fix_s;    /* corrections so far: position, speed, and speed over time */
+        smlt::Vec3 todo_p, todo_v;         /* corrections still to be made */
+        float fix_yaw = 0, todo_yaw = 0, yaw_rate = 0;
+        float worst_error = 0;
+    };
+    Predicted predicted_[5];               /* the ball, then the cars */
+    netmsg::SnapshotMessage last_seen_;
+    bool have_last_seen_ = false;
+    bool predicting_ = false;
+    bool synced_ = false;
+    float tick_offset_ = 0.0f;             /* our tick minus the server's for the same moment of our input */
+    float lead_ms_ = 0.0f;
+    uint16_t tick_ = 0;
+    uint16_t input_sent_tick_[128] = {0};
+    uint16_t input_received_tick_[4] = {0};
+    int my_car_ = 0;
+    void update_own_input(float dt);
+    void reconcile(const netmsg::SnapshotMessage& msg);
+    void predict_step(float dt);
+    void fixed_update(float dt) override;
+    smlt::behaviours::impl::DynamicBody* predicted_body(int i) const;
+    void snap_to(int i, const smlt::Vec3& pos, const smlt::Vec3& vel, float yaw);
     SnapshotBuffer snapshot_buffer_;
 
     /** Returns the time in seconds that this snapshot is from the start
@@ -487,6 +515,8 @@ public:
 
 private:
     std::map<smlt::network::ClientID, ClientInput> client_inputs_;
+    ClientInput my_input_;                                 /* DC99 */
+    std::shared_ptr<NetworkCarController> my_controller_;
     smlt::sig::connection map_update_connection_;
 
     enum TeleportState {

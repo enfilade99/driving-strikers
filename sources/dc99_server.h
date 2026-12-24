@@ -7,5 +7,6 @@ namespace smlt { class SceneManager; class ArgParser; }
 void dc99_server_log(const std::string& line);
 
 #ifdef DC99_SERVER
+std::string dc99_server_first_scene();
 void dc99_server_register(smlt::SceneManager* scenes, smlt::ArgParser* args);
 #endif

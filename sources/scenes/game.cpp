@@ -1767,6 +1767,15 @@ void GameScene::prepare_client() {
             auto b = cars_[i]->behaviour<SphereCarBehaviour>();
             client_controller_->set_rigid_body(b->box_body());
             found = true;
+
+            /* DC99: drive our own car here and now, through the same controller the server uses for us */
+            my_car_ = i;
+            my_controller_ = std::make_shared<NetworkCarController>(
+                smlt::GameControllerIndex(0), input, "Controller0_", &my_input_
+            );
+            my_controller_->set_rigid_body(b->box_body());
+            b->set_controller(my_controller_.get());
+            b->enable_controller(!game_halted_);
             break;
         }
     }
@@ -1912,7 +1921,10 @@ void GameScene::update(float dt) {
         update_net_readout(dt);
         auto st = play_clock_ + play_offset_;
         auto snapshots = snapshot_buffer_.target_snapshots(st);
-        if(snapshots.first) {
+        update_own_input(dt);
+        if(predicting_) {
+            /* DC99: everything is already simulated here, see game_prediction.cpp */
+        } else if(snapshots.first) {
             apply_snapshot(*snapshots.first, *snapshots.second, st);
         }
 
@@ -2097,6 +2109,7 @@ void GameScene::handle_server_messages() {
                     }
 
                     last_received_client_inputs_[cid] = message->sequence;
+                    input_received_tick_[cid] = tick_;
                 }
             } break;
             default:
@@ -2288,6 +2301,7 @@ void GameScene::handle_client_messages() {
                 }
 
                 if(snapshot_buffer_.push(msg)) {
+                    reconcile(msg);
                     arrival_offset_[arrivals_++ % ARRIVALS] = st - play_clock_;
                     if(arrivals_ >= 2 * ARRIVALS) arrivals_ -= ARRIVALS;
                 }
@@ -2669,9 +2683,10 @@ void GameScene::update_net_readout(float dt) {
     if((net_.window += dt) < 1.0f) return;
     int lost = net_.expected > net_.got ? int(100.0f * float(net_.expected - net_.got) / float(net_.expected) + 0.5f) : 0;
     char buf[96];
-    snprintf(buf, sizeof(buf), "ping %d (worst %d)  lost %d%%  gap %d  buffer %d  dry %u",
+    snprintf(buf, sizeof(buf), "ping %d (worst %d)  lost %d%%  gap %d  lead %d  off %.1f/%.1f",
              int(net_.ping_ms + 0.5f), int(net_.worst_ping_ms + 0.5f), lost, int(net_.worst_gap_ms + 0.5f),
-             int(playback_delay_ * 1000.0f), (unsigned) snapshot_buffer_.dry);
+             int(lead_ms_), predicted_[1 + my_car_].worst_error, predicted_[0].worst_error);
+    for(auto& p: predicted_) p.worst_error = 0.0f;
     printf("DC99NET %s\n", buf);
     if(net_label_) net_label_->set_text(buf);
     net_.worst_ping_ms = net_.worst_gap_ms = net_.window = 0.0f;
@@ -3560,6 +3575,7 @@ void GameScene::explode_ball() {
 
 void GameScene::fling_cars() {
     if(config->type == GAME_TYPE_ONLINE_CLIENT) {
+        physics->set_gravity(GRAVITY * 0.25f);   /* DC99: same as the server, so our copies agree */
         return;  // Disable this for now
     }
 
@@ -3581,6 +3597,7 @@ void GameScene::fling_cars() {
 
 void GameScene::reset_pitch(float teleport_delay) {
     if(config->type == GAME_TYPE_ONLINE_CLIENT) {
+        physics->set_gravity(GRAVITY);
         return;  // Disable this for now
     }
 
@@ -3679,27 +3696,19 @@ void GameScene::send_client_input_if_necessary(float dt) {
         return;
     }
 
-    /* DC99: the button is "pressed" for a single frame, so watch it every frame, not only
-     * on the frames where we send */
-    if(input->axis_was_pressed("Controller0_Jump")) {
-        ++jumps_pressed_;
-    }
-
     time_since_last_input_broadcast_ += dt;
     if(time_since_last_input_broadcast_ >= INPUT_SNAPSHOT_RATE) {
         time_since_last_input_broadcast_ -= INPUT_SNAPSHOT_RATE;
 
         netmsg::ClientInputMessage msg;
 
-        float rtrigger = input->axis_value("Controller0_RTrigger");
-        float ltrigger = input->axis_value("Controller0_LTrigger");
-        float x = input->axis_value("Controller0_Horizontal");
-        float y = input->axis_value("Controller0_Vertical");
-        float boost = input->axis_value("Controller0_Boost");
-
+        /* DC99: exactly what our own car is being driven with, see update_own_input() */
         auto pack_float = [](float x) -> int8_t {
-            return smlt::clamp(x * 127.0f, -127.0f, 127.0f);
+            return smlt::clamp(x * 127.0f + (x < 0.0f ? -0.5f : 0.5f), -127.0f, 127.0f);
         };
+
+        const float ltrigger = my_input_.ltrigger, rtrigger = my_input_.rtrigger;
+        const float x = my_input_.x, y = my_input_.y, boost = my_input_.boost;
 
         msg.sequence = ++client_input_counter_;
         msg.ltrigger = pack_float(ltrigger);
@@ -3709,6 +3718,7 @@ void GameScene::send_client_input_if_necessary(float dt) {
         msg.boost = pack_float(boost);
         msg.jump = jumps_pressed_;
         input_sent_us_[msg.sequence % INPUT_HISTORY] = app->time_keeper->now_in_us();
+        input_sent_tick_[msg.sequence % INPUT_HISTORY] = tick_;
 
         assert(config->network_manager->has_client());
 
@@ -3740,6 +3750,7 @@ void GameScene::broadcast_snapshot_if_necessary(float dt) {
         /* Only send snapshots to clients who are ready and waiting */
         for(auto& cid: ready_clients_) {
             msg.input_ack = last_received_client_inputs_[cid];
+            msg.ack_age = std::min(255, int(uint16_t(tick_ - input_received_tick_[cid])));
             config->network_manager->server()->send(netmsg::SnapshotMessage::MessageID, msg, cid);
         }
     }
@@ -3760,6 +3771,7 @@ netmsg::SnapshotMessage GameScene::generate_snapshot() {
      * actually sending it */
 
     msg.snapshot = smlt::fast_divide(snapshot_time_, NETWORK_SNAPSHOT_RATE);
+    msg.tick = tick_;
     msg.goals[0] = teams_[TEAM_A].stats.goals;
     msg.goals[1] = teams_[TEAM_B].stats.goals;
     msg.seconds_left = (status_ == GAME_STATUS_KICKOFF) ? netmsg::SnapshotMessage::NOT_STARTED

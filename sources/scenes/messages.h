@@ -332,6 +332,10 @@ struct SnapshotMessage {
 
     uint16_t snapshot = 0;
 
+    /* DC99: for prediction. Physics steps since the match loaded, and how many of them ago input_ack arrived */
+    uint16_t tick = 0;
+    uint8_t ack_age = 0;
+
     /* DC99: sent with every snapshot so nothing can drift or be missed */
     uint16_t input_ack = 0;     /* newest input packet the server has from this player (for ping) */
     uint8_t goals[2] = {0, 0};
@@ -345,6 +349,20 @@ struct SnapshotMessage {
         uint16_t i;
         uint8_t bytes[sizeof(uint16_t)];
     };
+
+    static constexpr float YAW_SCALE = 32767.0f / 3.14159265f;
+
+    /* The angle about the upright axis in radians, -PI to PI */
+    static float yaw_of(const smlt::Quaternion& q) {
+        float a = 2.0f * std::atan2(q.y, q.w);
+        if(a > smlt::PI) a -= 2.0f * smlt::PI;
+        if(a < -smlt::PI) a += 2.0f * smlt::PI;
+        return a;
+    }
+
+    static smlt::Quaternion from_yaw(float a) {
+        return smlt::Quaternion(0.0f, std::sin(a * 0.5f), 0.0f, std::cos(a * 0.5f));
+    }
 
     static smlt::network::NetworkStream concat(const smlt::network::NetworkStream& s1, const smlt::network::NetworkStream& s2) {
         smlt::network::NetworkStream ret = s1;
@@ -429,7 +447,9 @@ struct SnapshotMessage {
         return result;
     }
 
-    static smlt::network::NetworkStream serialize_object(const Object& o) {
+    static smlt::network::NetworkStream serialize_object(const Object& o, bool is_car=false) {
+        /* DC99: cars only ever turn about the upright axis, so they send that one angle in 2 bytes:
+         * 500 times finer than the 3-byte rotation, and smaller */
         /* We serialize an object in the following way:
          * 2 bits of state
          * 18 bits per component of position xyz - bounded to -1024 and +1023
@@ -453,6 +473,9 @@ struct SnapshotMessage {
         Seven state_and_position = {a | b | c | d};
 
         uint8_t* ptr = (uint8_t*) &state_and_position;
+        if(is_car) {
+            return concat(smlt::network::NetworkStream(ptr, ptr + 7), serialize_uint16_t(uint16_t(int16_t(yaw_of(o.rotation) * YAW_SCALE))));
+        }
         return concat(
             smlt::network::NetworkStream(ptr, ptr + 7),
             serialize_quaternion(o.rotation)
@@ -466,11 +489,10 @@ struct SnapshotMessage {
         ret.push_back(msg.goals[0]);
         ret.push_back(msg.goals[1]);
         ret = concat(ret, serialize_uint16_t(msg.seconds_left));
+        ret = concat(ret, serialize_uint16_t(msg.tick));
+        ret.push_back(msg.ack_age);
         ret = concat(ret, serialize_object(msg.ball));
-        ret = concat(ret, serialize_object(msg.cars[0]));
-        ret = concat(ret, serialize_object(msg.cars[1]));
-        ret = concat(ret, serialize_object(msg.cars[2]));
-        ret = concat(ret, serialize_object(msg.cars[3]));
+        for(auto& car: msg.cars) ret = concat(ret, serialize_object(car, true));
         return ret;
     }
 
@@ -550,7 +572,7 @@ struct SnapshotMessage {
         static_assert(sizeof(float) == 4, "Unexpected float size");
 
         const auto obj_size = (sizeof(uint8_t) * 7) + (sizeof(uint8_t) * 3);
-        auto expected_size = (sizeof(uint16_t) * 3) + 2 + (obj_size * 5);
+        auto expected_size = (sizeof(uint16_t) * 4) + 3 + obj_size + (obj_size - 1) * 4;
 
         if(stream.size() != expected_size) {
             S_ERROR("Wrong size for Message ({0}, expected: {1})", obj_size, expected_size);
@@ -566,9 +588,11 @@ struct SnapshotMessage {
         msg.goals[0] = buf[4];
         msg.goals[1] = buf[5];
         msg.seconds_left = deserialize_uint16_t(buf + 6);
-        buf += 8;
+        msg.tick = deserialize_uint16_t(buf + 8);
+        msg.ack_age = buf[10];
+        buf += 11;
 
-        auto unpack = [&](Object& obj) {
+        auto unpack = [&](Object& obj, bool is_car) {
             S_DEBUG("Deserializing object");
 
             struct __attribute__ ((aligned (8))) SevenOfEight {
@@ -587,15 +611,21 @@ struct SnapshotMessage {
             obj.position.y = (float((state_and_position.data & 0xFFFFC0000) >> 18) * m) - 1024.0f;
             obj.position.z = (float((state_and_position.data & 0x3FFFF) >> 0) * m) - 1024.0f;
 
+            if(is_car) {
+                obj.rotation = from_yaw(float(int16_t(deserialize_uint16_t(buf))) / YAW_SCALE);
+                buf += 2;
+                return;
+            }
+
             obj.rotation = deserialize_quaternion(buf);
             buf += 3;  // Quaternions are packed into 3 bytes
         };
 
-        unpack(msg.ball);
-        unpack(msg.cars[0]);
-        unpack(msg.cars[1]);
-        unpack(msg.cars[2]);
-        unpack(msg.cars[3]);
+        unpack(msg.ball, false);
+        unpack(msg.cars[0], true);
+        unpack(msg.cars[1], true);
+        unpack(msg.cars[2], true);
+        unpack(msg.cars[3], true);
 
         S_DEBUG("Finished deserializing snapshot");
         return msg;

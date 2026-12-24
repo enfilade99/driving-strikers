@@ -237,6 +237,7 @@ void SphereCarBehaviour::late_update(float dt) {
 void SphereCarBehaviour::set_controller(CarController* controller) {
     controller_ = controller;
     is_null_controller_ = bool(dynamic_cast<NullController*>(controller));
+    is_network_controlled_ = is_null_controller_;
 }
 
 void SphereCarBehaviour::apply_steering(float dt) {

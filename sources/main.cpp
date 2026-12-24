@@ -375,6 +375,7 @@ public:
 
 #ifdef DC99_SERVER
         args->define_arg("--dc99-port", ARG_TYPE_STRING, "UDP port for this room");
+        args->define_arg("--dc99-join", ARG_TYPE_STRING, "Testing: play in a room, using this connect token file");
 #endif
         args->define_arg("--windowed", ARG_TYPE_BOOLEAN, "start in windowed mode");
         args->define_arg("--lang", ARG_TYPE_STRING, "activate a particular language code");
@@ -488,7 +489,7 @@ public:
 #ifdef DC99_SERVER
         initialize_controller_axises(window->input.get());
         dc99_server_register(scenes.get(), args.get());
-        scenes->activate("server_lobby");
+        scenes->activate(dc99_server_first_scene());
         return true;
 #endif
 

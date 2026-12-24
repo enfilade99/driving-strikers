@@ -55,9 +55,8 @@ void BallBehaviour::on_behaviour_added(smlt::Organism* controllable) {
     material.friction = 0.6f;
     material.density = mass / diameter;
 
-    if(game_->config->type == GAME_TYPE_ONLINE_CLIENT || game_->config->type == GAME_TYPE_NETWORK_CLIENT) {
-        rigid_body_ = actor_->new_behaviour<smlt::behaviours::KinematicBody>(physics_);
-    } else {
+    /* DC99: online players simulate the ball too (scenes/game_prediction.cpp), so it is a real body everywhere */
+    {
         rigid_body_ = actor_->new_behaviour<smlt::behaviours::RigidBody>(physics_);
         rigid_body_->add_sphere_collider(diameter, material, BALL_KIND);
         rigid_body_->register_collision_listener(&listener_);

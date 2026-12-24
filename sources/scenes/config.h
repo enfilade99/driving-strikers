@@ -34,7 +34,7 @@
 #if IS_NETDEMO_MODE
 #define ONLINE_PROTOCOL_ID (0x1998 + 3)
 #else
-#define ONLINE_PROTOCOL_ID 0xDC990001   /* DC99: not compatible with retail's messages */
+#define ONLINE_PROTOCOL_ID 0xDC990002   /* DC99: not compatible with retail's messages */
 #endif
 
 #define NETWORK_PORT 30099

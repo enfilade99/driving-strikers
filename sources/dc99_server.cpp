@@ -41,6 +41,7 @@ void dc99_server_log(const std::string& line) {
 #include "networking/netcode/netcode.h"
 #include "networking/netcode/sodium.h"
 #include "networking/network_manager.h"
+#include "networking/client.h"
 #include "networking/server.h"
 #include "networking/utils.h"
 #include "options.h"
@@ -347,7 +348,83 @@ bool ServerLobbyScene::ready_ = false;
 bool ServerLobbyScene::had_players_ = false;
 smlt::network::ConnectionProgress ServerLobbyScene::progress_;
 
+/* Testing: a player with no screen, running the same client code as the Dreamcast */
+static std::string JOIN;
+
+class TestPlayerScene : public smlt::Scene<TestPlayerScene>, public GameConfigHolder {
+public:
+    TestPlayerScene(smlt::Window* window): smlt::Scene<TestPlayerScene>(window) {}
+
+    void load() override {
+        if(has_config()) std::_Exit(0);   /* back from a match: done */
+
+        FILE* f = fopen(JOIN.c_str(), "rb");
+        std::string token(NETCODE_CONNECT_TOKEN_BYTES, '\0');
+        if(!f || !fread(&token[0], 1, token.size(), f)) std::_Exit(2);
+        fclose(f);
+
+        set_config(GameConfig());
+        config->type = GAME_TYPE_ONLINE_CLIENT;
+        config->network_manager = smlt::network::NetworkManager::create();
+        register_net_messages(*config->network_manager);
+        smlt::network::NetworkConfig net;
+        net.protocol_id = ONLINE_PROTOCOL_ID;
+        net.client.connect_token = token;
+        started_ = config->network_manager->start(
+            smlt::network::NETWORK_MODE_CLIENT, smlt::network::MATCHMAKER_MODE_ONLINE, net, &progress_);
+    }
+
+    void update(float dt) override {
+        auto client = config->network_manager->client();
+        if(!client || client->state() != smlt::network::CLIENT_STATE_CONNECTED) return;
+        smlt::optional<smlt::network::MessageTypeID> type;
+        while((type = client->peek())) {
+            if(type.value() != netmsg::GameConfigMessage::MessageID) { client->skip(); continue; }
+            auto got = client->receive<netmsg::GameConfigMessage>(nullptr);
+            if(got && got->start_game) { join(got.value()); return; }
+        }
+        if((since_ask_ += dt) > 1.0f) {
+            since_ask_ = 0.0f;
+            netmsg::LobbyCommandMessage msg;
+            std::strcpy((char*) msg.stadium_name, "Cobblestone Castle");
+            std::memcpy(msg.home_team, "SKA", 3);
+            std::memcpy(msg.away_team, "LVX", 3);
+            msg.start_game = 1;
+            client->send(netmsg::LobbyCommandMessage::MessageID, msg);
+        }
+    }
+
+private:
+    float since_ask_ = 0.0f;
+    smlt::Promise<bool> started_;
+    smlt::network::ConnectionProgress progress_;
+
+    void join(const netmsg::GameConfigMessage& m) {
+        config->dedicated = true;
+        config->human_player_count = m.player_count;
+        config->length_in_seconds = m.game_time_in_seconds;
+        config->car_count = m.car_count;
+        for(int i = 0; i < 4; ++i) {
+            auto& c = config->car_configs[i];
+            c.client_id = m.player_client_ids[i];
+            c.team = (&m.player_team0)[i] == 1 ? TEAM_A : (&m.player_team0)[i] == 2 ? TEAM_B : TEAM_INVALID;
+            c.game_controller = GAME_CONTROLLER_NULL;
+        }
+        auto clubs = load_clubs();
+        config->first_club = clubs[1];
+        config->second_club = clubs[0];
+        for(auto& s: load_stadiums(true, true)) {
+            if(s.name.encode() == (const char*) m.stadium_name) config->chosen_stadium = s;
+        }
+        scenes->activate("app");
+    }
+};
+
+std::string dc99_server_first_scene() { return JOIN.empty() ? "server_lobby" : "test_player"; }
+
 void dc99_server_register(smlt::SceneManager* scenes, smlt::ArgParser* args) {
+    JOIN = args->arg_value<std::string>("dc99-join").value_or("");
+    scenes->register_scene<TestPlayerScene>("test_player");
     PORT = std::atoi(args->arg_value<std::string>("dc99-port").value_or("30100").c_str());
     randombytes_buf(PRIVATE_KEY, sizeof(PRIVATE_KEY));
     scenes->register_scene<ServerLobbyScene>("server_lobby");
