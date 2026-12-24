@@ -92,3 +92,11 @@ Hardware before this build: castle 53 fps (touching 60), worst frame 20-23 ms (p
 - Menus: VMU save was re-read on every Mode Select / Stadium Select; 0.5 s fades -> 0.125; 1 s pauses after picks -> 0.35.
 - sh4zam: not used. The vertex loops are already SH4 assembly; matrix maths left over is ~0.26 ms a frame.
 - Soak: 5 demo matches back to back, all 5 stadiums, no crash (emulator).
+
+### Dec 23, 11 pm: LOCKED 60 on real hardware
+Four castle photos, all 60 fps, worst frame 19 ms (phys 1.0-2.2 logic 0.9 late 0.5 draw 5.0-6.7; "send" now includes waiting
+for the screen). Started at 15-18.
+- Camera: checked against the retail disc, kickoff view is identical, retail just sits far back. Adam wants it closer:
+  default is now 0.8 of retail's distance. X while paused cycles 0.8 / 0.67 / 1.0 (retail) (behaviours/camera.cpp).
+  Not saved between boots yet. Seen on beach, lava, city, Lapland in the emulator; castle not yet.
+- Menus: better, Adam thinks they could be faster still but is fine with it.
