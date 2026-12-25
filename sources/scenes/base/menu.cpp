@@ -159,6 +159,18 @@ struct {
 
 static bool menu_assets_loaded = false;
 
+#ifdef DC99_TIMING
+/* How long each kind of thing takes, printed to the serial port */
+struct Timed {
+    const char* what; uint64_t from = smlt::TimeKeeper::now_in_us();
+    explicit Timed(const char* w): what(w) {}
+    ~Timed() { printf("DC99TIME %6d ms  %s\n", int((smlt::TimeKeeper::now_in_us() - from) / 1000), what); }
+};
+#define TIMED(x) Timed timed_(x)
+#else
+#define TIMED(x)
+#endif
+
 bool touch_mode_override() {
     return smlt::get_app()->args->arg_value<bool>("touch-mode").value_or(false);
 }
@@ -172,6 +184,7 @@ void load_menu_assets_1() {
 
     S_INFO("Loading fonts...");
     for(auto& font: MENU_FONTS) {
+        TIMED("font");
         smlt::FontFlags flags;
         flags.size = font.size * ui_scale();
         flags.weight = font.weight;
@@ -193,6 +206,7 @@ void load_menu_assets_1() {
     S_INFO("Loading binaries...");
 
     for(auto& bin: MENU_BINARIES) {
+        TIMED(bin.name.c_str());
         if(!assets->find_binary(bin.name)) {
             auto newbin = assets->new_binary_from_file(bin.path, smlt::GARBAGE_COLLECT_NEVER);
             if(newbin) {
@@ -213,6 +227,7 @@ void load_menu_assets_2() {
 
     for(auto& snd: MENU_SOUNDS) {
         dc99_doing(snd.path.str().c_str());
+        TIMED(snd.name.c_str());
         smlt::SoundFlags flags;
         flags.stream_audio = false;
 
@@ -235,6 +250,7 @@ void load_menu_assets_2() {
     S_INFO("Loading meshes...");
     for(auto& msh: MENU_MESHES) {
         dc99_doing(msh.path.str().c_str());
+        TIMED(msh.name.c_str());
         if(!assets->find_mesh(msh.name)) {
             auto newtex = assets->new_mesh_from_file(
                 msh.path, smlt::VertexSpecification::DEFAULT, opts,
@@ -258,6 +274,7 @@ void load_menu_assets_3() {
 
     for(auto& tex: MENU_IMAGES) {
         dc99_doing(tex.path.str().c_str());
+        TIMED(tex.name.c_str());
         if(!assets->find_texture(tex.name)) {
             bool is_persistent = std::find_if(
              std::begin(PERSISTENT_TEXTURES),
@@ -289,9 +306,12 @@ void load_menu_assets(bool read_block_finalize) {
         return;
     }
 
-    load_menu_assets_1();
-    load_menu_assets_2();
-    load_menu_assets_3();
+    {
+        TIMED("ALL MENU ASSETS");
+        load_menu_assets_1();
+        load_menu_assets_2();
+        load_menu_assets_3();
+    }
 
     if(read_block_finalize) {
         smlt::get_app()->vfs->enable_read_blocking();

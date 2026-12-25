@@ -775,6 +775,9 @@ GameScene::GameScene(smlt::Window *window):
 
 void GameScene::load() {
     dc99_doing("loading a match");
+#ifdef DC99_TIMING
+    struct T { uint64_t f = smlt::TimeKeeper::now_in_us(); ~T() { printf("DC99TIME %6d ms  LOADING THE MATCH\n", int((smlt::TimeKeeper::now_in_us() - f) / 1000)); } } timed_;
+#endif
     /* We disable the ping thread to avoid erratic network behaviour, particularly
      * on Dreamcast. */
     set_game_discoverable(false);
