@@ -168,3 +168,15 @@ Everything in the online build plus the below. Same message format, so one Pi se
 - Rankings: X in the game list. Counted by the lobby from results.jsonl, only matches with people on both sides (3/1/0 points).
   http://PI:8099/ is a plain web page with who's playing, rankings and results that the Dreamcast browser can show; /ds/table is JSON.
   Names are not protected by a password, so somebody could play under another name.
+
+### Dec 24, night: disc 4 (branch polish, on top of extras). Emulator only so far
+- Loading. Emulator at real disc speed: back to the menus after a match 20.0 -> 3.2 s, loading a match about 19 -> 12 s
+  (different stadiums, so roughly). The console was drawing every font from its outlines, 1.5 s each, before and after every match;
+  now ready-made sheets are on the disc (assets/dc99/*.dcf, made by tools/fonts/bake.cpp, read by tools/patch_fonts.py). A new font or
+  size needs a new sheet, otherwise it is drawn the slow way and the serial log says "DC99FONT not baked".
+  After a match only the basics are loaded; screens fetch other pictures when opened (menu_texture() in scenes/base/menu.cpp).
+- Asks for a name the first time ONLINE is picked; saved on the VMU. Change it later in OPTIONS.
+- The host can pick 3, 5, 7 or 10 minutes. Travels in the top bits of car_count, so older discs still work with the new Pi server, but this disc
+  NEEDS the new Pi server.
+- Paused online: Y switches SMOOTH / NORMAL / DIRECT (5 / 9 / 16 in predict_step), saved. NORMAL is what discs 1-3 do.
+- Checked: server killed mid-match gives a message and returns to the game list; 3 and 8 s without a connection are survived; 24 of 24 cold boots.
