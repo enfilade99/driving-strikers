@@ -2156,7 +2156,7 @@ void GameLobbyScene::build_lobby_widgets() {
     MEMORY_CHECKPOINT();
 
     lobby_players_->set_anchor_point(0.0f, 1.0f);
-    lobby_players_->move_to(leftx + screen_margin, hh);
+    lobby_players_->move_to(leftx + screen_margin, hh - 6 * ui_scale());
 
     build_chat_dialog(vp_width, vp_height, rightx, screen_margin);
 

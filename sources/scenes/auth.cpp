@@ -104,15 +104,15 @@ void AuthScene::activate() {
 void AuthScene::ask_for_name() {
     auto opts = get_options();
     title_->set_text(_T("YOUR NAME"));
-    url_->set_text(_T("This is how other players will see you"));
+    url_->set_text(_F("Press START when done.\nLeave it empty to be {0}").format(opts->player_name.encode()));
     url_->move_to(window->width() / 2, window->height() - 108 * ui_scale());
 
     keyboard_ = overlay_->ui->new_widget_as_keyboard(smlt::ui::KEYBOARD_MODE_UPPERCASE);
     keyboard_->set_anchor_point(0.5f, 0.0f);
     keyboard_->set_keyboard_integration_enabled(true);
     keyboard_->move_to(window->width() / 2, 64 * ui_scale());
-    keyboard_->cursor_to_char('1');
-    keyboard_->set_text(opts->player_name);
+    keyboard_->cursor_to_char('Q');
+    keyboard_->set_text("");
 
     auto done = [this](bool changed, const unicode& text) {
         auto o = get_options();
