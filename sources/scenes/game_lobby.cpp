@@ -1104,13 +1104,25 @@ int GameLobbyScene::wanted_car_count() const {
     return match_type_chooser_->packed_children().back()->text() == _T("2 Cars") ? 2 : 4;
 }
 
+static const int LENGTHS[] = {3, 5, 7, 10};
+
+static unicode length_text(int minutes) {
+    return _F("{0} Minutes").format(minutes);
+}
+
+int GameLobbyScene::wanted_minutes() const {
+    const auto shown = length_chooser_->packed_children().back()->text();
+    for(int m: LENGTHS) if(shown == length_text(m)) return m;
+    return 3;
+}
+
 void GameLobbyScene::on_leader_changed() {
     title_->set_text(leader_ ? _T("HOST GAME") : _T("JOIN GAME"));
     build_actions(leader_);
     command_pending_ = starting_ = false;
 
     auto highlight = smlt::Colour(0.5, 0.5f, 0.5f, 0.25f);
-    for(smlt::ui::Frame* widget: {stadium_chooser_, home_team_chooser_, away_team_chooser_, match_type_chooser_}) {
+    for(smlt::ui::Frame* widget: {stadium_chooser_, home_team_chooser_, away_team_chooser_, match_type_chooser_, length_chooser_}) {
         widget->set_background_colour(smlt::Colour::NONE);
         if(leader_) {
             widget->signal_focused().connect([=]() { widget->set_background_colour(highlight); });
@@ -1131,7 +1143,7 @@ void GameLobbyScene::send_lobby_command(bool start) {
     std::strncpy((char*) msg.stadium_name, text(stadium_chooser_).c_str(), 31);
     initials(home_team_chooser_, msg.home_team);
     initials(away_team_chooser_, msg.away_team);
-    msg.car_count = wanted_car_count();
+    msg.car_count = wanted_car_count() | (wanted_minutes() << 4);
     msg.start_game = start;
 
     config->network_manager->client()->send(netmsg::LobbyCommandMessage::MessageID, msg);
@@ -1623,7 +1635,8 @@ void GameLobbyScene::handle_message_game_config(const netmsg::GameConfigMessage 
         bool applied = home_team->name.str() == shown(home_team_chooser_) &&
                        away_team->name.str() == shown(away_team_chooser_) &&
                        stadium->name.encode() == shown(stadium_chooser_) &&
-                       (msg.car_count == wanted_car_count() || msg.player_count > 2);
+                       (msg.car_count == wanted_car_count() || msg.player_count > 2) &&
+                       msg.game_time_in_seconds == wanted_minutes() * 60;
         if(applied && !starting_) command_pending_ = false;
     }
     const bool take_settings = !command_pending_ || msg.start_game;
@@ -1650,6 +1663,8 @@ void GameLobbyScene::handle_message_game_config(const netmsg::GameConfigMessage 
     } else {
         match_type_chooser_->packed_children().back()->set_text(_T("4 Cars"));
     }
+
+    if(take_settings) length_chooser_->packed_children().back()->set_text(length_text(msg.game_time_in_seconds / 60));
 
     rebuild_player_labels();
 
@@ -2060,6 +2075,9 @@ void GameLobbyScene::build_lobby_widgets() {
     away_team_chooser_->set_focus_previous(home_team_chooser_);
     match_type_chooser_ = push_chooser(_T("MATCH TYPE"), "4 Cars");
     match_type_chooser_->set_focus_previous(away_team_chooser_);
+    length_chooser_ = push_chooser(_T("LENGTH"), length_text(3));
+    length_chooser_->set_focus_previous(match_type_chooser_);
+    widget_choices_[length_chooser_] = {length_text(3), length_text(5), length_text(7), length_text(10)};
 
     MEMORY_CHECKPOINT();
 

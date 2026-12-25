@@ -74,6 +74,8 @@ struct Options {
     /* DC99: how close the camera sits, as an index into the list in behaviours/camera.cpp.
      * Changed in the pause menu; written to the VMU later, so the match doesn't stop for it */
     int camera = 0;
+    int online_feel = 1;        /* 0 smooth, 1 normal, 2 direct: how fast corrections from the server are worked in */
+    bool name_chosen = false;   /* so going online asks for a name only once */
     std::string language;   /* chosen on the flags screen; that screen is skipped once this is known */
     bool unsaved = false;
     void save_if_needed() { if(unsaved) save(); }

@@ -454,7 +454,9 @@ bool OptionsScene::save() {
     S_INFO("Saving options...");
 
     auto opts = get_options();
-    opts->player_name = name_chooser_->packed_children().back()->text();
+    auto new_name = name_chooser_->packed_children().back()->text();
+    if(new_name != opts->player_name) opts->name_chosen = true;
+    opts->player_name = new_name;
 
     unicode game_length = game_length_chooser_->packed_children().back()->text();
     auto parts = game_length.split(" ", 1, false);

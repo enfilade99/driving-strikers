@@ -1,3 +1,4 @@
+#include "../options.h"
 // DC99: prediction for online players.
 //
 // Without this, pressing left travels to the server, the car turns there, and the result travels back: an
@@ -71,7 +72,9 @@ void GameScene::fixed_update(float dt) {
 
 /* Once per physics step: work in part of the outstanding corrections, then remember where things are */
 void GameScene::predict_step(float dt) {
-    const float part = std::min(1.0f, dt * 9.0f);
+    /* Smooth hides jitter better, direct follows the server more closely. Changed with Y while paused */
+    static const float SPEEDS[] = {5.0f, 9.0f, 16.0f};
+    const float part = std::min(1.0f, dt * SPEEDS[get_options()->online_feel]);
 
     for(int i = 0; i <= int(config->car_count); ++i) {
         if(i && !cars_[i - 1]) continue;

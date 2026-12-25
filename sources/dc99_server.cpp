@@ -275,7 +275,9 @@ private:
             if(i == std::string((const char*) m.home_team, strnlen((const char*) m.home_team, 3))) config->first_club = c;
             if(i == std::string((const char*) m.away_team, strnlen((const char*) m.away_team, 3))) config->second_club = c;
         }
-        config->car_count = (m.car_count == 2 && players_.size() <= 2) ? 2 : 4;
+        const int minutes = m.car_count >> 4;
+        config->length_in_seconds = 60 * (minutes ? minutes : 3);
+        config->car_count = ((m.car_count & 15) == 2 && players_.size() <= 2) ? 2 : 4;
         limit_teams();
         changed_ = true;
     }

@@ -41,6 +41,11 @@ public:
     void unload() override;
 
 private:
+    /* DC99: asks for a name before the first time online */
+    smlt::ui::Keyboard* keyboard_ = nullptr;
+    float keyboard_wait_ = 0.0f;
+    void ask_for_name();
+    void connect();
     const char* problem_ = "";    /* DC99: shown when it didn't work */
 
     enum AuthCodeStatus {

@@ -113,6 +113,8 @@ bool Options::save() {
     json += _F("\"sixty_hz\": {0}, ").format(sixty_hz ? "true" : "false");
     json += _F("\"upnp_enabled\": {0}, ").format(upnp_enabled ? "true" : "false");   /* DC99: a comma was missing before this one */
     json += _F("\"camera\": {0}, ").format(camera);
+    json += _F("\"online_feel\": {0}, ").format(online_feel);
+    json += _F("\"name_chosen\": {0}, ").format(name_chosen ? "true" : "false");
     json += _F("\"language\": \"{0}\"").format(smlt::network::json_escape(language));
     json += "}";
 
@@ -333,6 +335,14 @@ bool Options::reload(bool force) {
 
     if(json->has_key("language")) {
         opts->language = json["language"]->to_str().value_or("");
+    }
+
+    if(json->has_key("online_feel")) {
+        opts->online_feel = std::min(2, std::max(0, int(json["online_feel"]->to_int().value_or(1))));
+    }
+
+    if(json->has_key("name_chosen")) {
+        opts->name_chosen = json["name_chosen"]->to_bool().value_or(false);
     }
 
     if(json->has_key("camera")) {

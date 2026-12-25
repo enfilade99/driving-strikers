@@ -109,6 +109,8 @@ private:
     smlt::ui::Frame* home_team_chooser_ = nullptr;
     smlt::ui::Frame* away_team_chooser_ = nullptr;
     smlt::ui::Frame* match_type_chooser_ = nullptr;
+    smlt::ui::Frame* length_chooser_ = nullptr;    /* DC99 */
+    int wanted_minutes() const;
 
     smlt::ui::Frame* lobby_players_ = nullptr;
     netmsg::Platform player_platforms_[4] = {netmsg::PLATFORM_UNKNOWN};

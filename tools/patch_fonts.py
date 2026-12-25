@@ -11,7 +11,7 @@ s = s.replace(old, old + """
             auto stem = filename_.str();
             stem = stem.substr(stem.find_last_of('/') + 1);
             stem = stem.substr(0, stem.find_last_of('.'));
-            const auto baked = "assets/dc99/fonts/" + stem + "-" + smlt::to_string(font_size) + ".dcf";
+            const auto baked = "assets/dc99/" + stem + "-" + smlt::to_string(font_size) + ".dcf";
             std::shared_ptr<std::istream> in;
             if(get_app()->vfs->locate_file(baked, true, true)) in = get_app()->vfs->read_file(baked);
             char magic[4] = {0};

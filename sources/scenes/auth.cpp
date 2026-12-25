@@ -94,6 +94,44 @@ void AuthScene::load() {
 }
 
 void AuthScene::activate() {
+    if(get_options()->name_chosen) {
+        connect();
+    } else {
+        ask_for_name();
+    }
+}
+
+void AuthScene::ask_for_name() {
+    auto opts = get_options();
+    title_->set_text(_T("YOUR NAME"));
+    url_->set_text(_T("This is how other players will see you"));
+    url_->move_to(window->width() / 2, window->height() - 108 * ui_scale());
+
+    keyboard_ = overlay_->ui->new_widget_as_keyboard(smlt::ui::KEYBOARD_MODE_UPPERCASE);
+    keyboard_->set_anchor_point(0.5f, 0.0f);
+    keyboard_->set_keyboard_integration_enabled(true);
+    keyboard_->move_to(window->width() / 2, 64 * ui_scale());
+    keyboard_->cursor_to_char('1');
+    keyboard_->set_text(opts->player_name);
+
+    auto done = [this](bool changed, const unicode& text) {
+        auto o = get_options();
+        if(changed && text.length()) o->player_name = text.replace(" ", "_").substr(0, 16);
+        o->name_chosen = true;
+        o->unsaved = true;
+        o->save_if_needed();
+        keyboard_->set_visible(false);
+        keyboard_wait_ = 0.25f;     /* the same press shouldn't also cancel */
+        title_->set_text("DC99 ONLINE");
+        url_->set_text(_T("Please wait..."));
+        url_->move_to(window->coordinate_from_normalized(0.5f, 0.5f));
+        connect();
+    };
+    keyboard_->signal_done().connect([=](const unicode& text) { done(true, text); });
+    keyboard_->signal_cancelled().connect([=]() { done(false, unicode()); });
+}
+
+void AuthScene::connect() {
     MEMORY_CHECKPOINT();
     signed_in_already_ = smlt::cr_async([&]() -> AuthCodeStatus {
         MEMORY_CHECKPOINT();
@@ -116,6 +154,12 @@ void AuthScene::build_menu_widgets() {
 
 void AuthScene::update(float dt) {
     if(!is_active()) {
+        return;
+    }
+
+    if(keyboard_ && keyboard_->is_visible()) return;
+    if(keyboard_wait_ > 0.0f) {
+        keyboard_wait_ -= dt;
         return;
     }
 
@@ -175,5 +219,5 @@ void AuthScene::update(float dt) {
 }
 
 void AuthScene::unload() {
-    smlt::cr_await(signed_in_already_);
+    if(signed_in_already_.is_initialized()) smlt::cr_await(signed_in_already_);
 }

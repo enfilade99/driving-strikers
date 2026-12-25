@@ -239,6 +239,7 @@ struct __attribute__((__packed__)) LobbyCommandMessage {
     uint8_t stadium_name[32] = {'\0'};
     uint8_t home_team[3] = {'\0'};
     uint8_t away_team[3] = {'\0'};
+    /* top four bits: match length in minutes, 0 = 3 (as sent by older discs) */
     uint8_t car_count = 4;
     uint8_t start_game = 0;
 

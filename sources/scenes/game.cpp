@@ -1899,16 +1899,14 @@ void GameScene::update(float dt) {
     /* If the game is in play, then enable the pause menu stuff */
     if(status_ != GAME_STATUS_FINISHED) {
         if(pause_menu_visible_) {
-#ifdef __DREAMCAST__
-            if(fps_label_) {   /* DC99: with the readout on, Y while paused flips new/old drawing */
-                extern int dc99_no_fast;
-                static bool was_down = false;
-                auto pad = smlt::get_app()->window->input_state->game_controller(smlt::GameControllerIndex(0));
-                bool down = pad && pad->button_state(smlt::JOYSTICK_BUTTON_Y);
-                if(down && !was_down) dc99_no_fast = !dc99_no_fast;
-                was_down = down;
+            /* DC99: Y while paused, online: how our car follows the server */
+            if(is_client() && input->axis_was_pressed("Y")) {
+                auto opts = get_options();
+                opts->online_feel = (opts->online_feel + 1) % 3;
+                opts->unsaved = true;
+                update_camera_label();
             }
-#endif
+
             /* DC99: X while paused changes how close the camera sits */
             if(input->axis_was_pressed("X")) {
                 CameraBehaviour::next_distance();
@@ -4011,8 +4009,12 @@ void GameScene::update_camera_label() {
         camera_label_->set_padding(12, 12, 2, 2);
         camera_label_->move_to(window->width() / 2, 48 * ui_scale());
     }
-    char buf[48];
-    snprintf(buf, sizeof(buf), "X  CAMERA %d%%", int(CameraBehaviour::distance() * 100.0f + 0.5f));
+    char buf[64];
+    int n = snprintf(buf, sizeof(buf), "X  CAMERA %d%%", int(CameraBehaviour::distance() * 100.0f + 0.5f));
+    if(is_client()) {
+        static const char* FEEL[] = {"SMOOTH", "NORMAL", "DIRECT"};
+        snprintf(buf + n, sizeof(buf) - n, "      Y  ONLINE %s", FEEL[get_options()->online_feel]);
+    }
     camera_label_->set_text(buf);
     camera_label_->set_visible(true);
 }
