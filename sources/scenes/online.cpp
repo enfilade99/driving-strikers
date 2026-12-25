@@ -37,7 +37,7 @@ void OnlineScene::load() {
 }
 
 void OnlineScene::build_menu_widgets() {
-    selector_tex_ = smlt::get_app()->shared_assets->find_texture("selector");
+    selector_tex_ = menu_texture("selector");
     selector_ = overlay_->ui->new_widget_as_image(selector_tex_);
     selector_->set_anchor_point(0.5f, 1.0f);
 

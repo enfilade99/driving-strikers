@@ -512,7 +512,7 @@ void GameLobbyScene::deactivate() {
 
 void GameLobbyScene::set_platform_logo(int player_idx, netmsg::Platform p) {
     auto name = netmsg::platform_to_string(p);
-    auto tex = smlt::get_app()->shared_assets->find_texture(name);
+    auto tex = menu_texture(name);
     if(!tex) {
         if(p == netmsg::PLATFORM_UNKNOWN) {
             S_ERROR("Unknown logo is missing!");
@@ -2071,7 +2071,7 @@ void GameLobbyScene::build_lobby_widgets() {
     lobby_players_->set_border_width(0);
     lobby_players_->set_space_between(8);
 
-    auto unknown_tex = smlt::get_app()->shared_assets->find_texture("unknown");
+    auto unknown_tex = menu_texture("unknown");
 
     smlt::cr_yield();
     MEMORY_CHECKPOINT();

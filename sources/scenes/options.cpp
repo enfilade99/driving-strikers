@@ -260,7 +260,7 @@ void OptionsScene::build_widgets() {
     auto screen_margin = 96 * ui_scale();
     auto hw = window->width() / 2;
 
-    selector_ = smlt::get_app()->shared_assets->find_texture("selector");
+    selector_ = menu_texture("selector");
 
     title_ = overlay_->ui->new_widget_as_label(_T("OPTIONS"));
     title_->set_anchor_point(0.5f, 1.0f);

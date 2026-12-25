@@ -157,8 +157,8 @@ void NewGameScene::build_chooser(PlayerChooser *chooser, int human_players, int 
     chooser->title->set_wrap_mode(smlt::ui::WRAP_MODE_WORD);
     chooser->title->resize(frame_width - (chooser->title->border_width() * 2), int(2.5f * 30.0f * ui_scale()));
 
-    auto chevron_left = smlt::get_app()->shared_assets->find_texture("chevron_left");
-    auto chevron_right = smlt::get_app()->shared_assets->find_texture("chevron_right");
+    auto chevron_left = menu_texture("chevron_left");
+    auto chevron_right = menu_texture("chevron_right");
 
     assert(chevron_left);
     assert(chevron_right);
@@ -353,9 +353,9 @@ void NewGameScene::load() {
 
     assert(config);
 
-    team_a_shield_ = smlt::get_app()->shared_assets->find_texture(_F("{0}_shield").format(config->first_club.initials.str()));
-    team_b_shield_ = smlt::get_app()->shared_assets->find_texture(_F("{0}_shield").format(config->second_club.initials.str()));
-    cpu_ = smlt::get_app()->shared_assets->find_texture("cpu");
+    team_a_shield_ = menu_texture(_F("{0}_shield").format(config->first_club.initials.str()));
+    team_b_shield_ = menu_texture(_F("{0}_shield").format(config->second_club.initials.str()));
+    cpu_ = menu_texture("cpu");
 
     /* Header Team Select */
     title_ = overlay_->ui->new_widget_as_label(_T("TEAM SELECT"));

@@ -57,8 +57,8 @@ void StadiumSelect::load() {
 
     carousel_ = generate_carousel(1.0f, -1.0f);
 
-    auto chevron_right = smlt::get_app()->shared_assets->find_texture("chevron_right");
-    auto chevron_left = smlt::get_app()->shared_assets->find_texture("chevron_left");
+    auto chevron_right = menu_texture("chevron_right");
+    auto chevron_left = menu_texture("chevron_left");
 
     right_chevron_ = overlay_->ui->new_widget_as_image(chevron_right);
     right_chevron_->scale_to(ui_scale().to_float(), ui_scale().to_float(),
@@ -130,7 +130,7 @@ smlt::ActorPtr StadiumSelect::generate_carousel(float ratio, float y_shift, cons
         title->scale_by(1.0f / ui_scale().to_float());
 
         std::string tex_name = _F("{0}_preview").format(stadium.code.str());
-        auto tex = smlt::get_app()->shared_assets->find_texture(tex_name);
+        auto tex = menu_texture(tex_name);
         assert(tex);
 
         smlt::cr_yield();

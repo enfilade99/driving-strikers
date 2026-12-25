@@ -125,7 +125,7 @@ void LanguageSelectScene::load() {
                 break;
             }
 
-            auto tex = smlt::get_app()->shared_assets->find_texture(codes[i]);
+            auto tex = menu_texture(codes[i]);
             auto widget = overlay_->ui->new_widget_as_image(tex);
             widget->resize(flag_w - (border * 2), flag_h - (border * 2));
             int x = offx + ((i % 3) * (widget->width() + padding));

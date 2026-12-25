@@ -1,3 +1,5 @@
+#include <cstring>
+#include <algorithm>
 #include "../../dc99_debug.h"
 #include "../../constants.h"
 #include "menu.h"
@@ -220,83 +222,102 @@ void load_menu_assets_1() {
     }
 }
 
-void load_menu_assets_2() {
+/* DC99: everything used to be loaded again after every match, 60 pictures and all, most of them for
+ * screens nobody was going to. Now the first logos load most things as before, but after a match only the
+ * basics come back, and each screen fetches what else it needs through menu_texture() and friends */
+static smlt::TexturePtr load_image(const std::string& name, const smlt::Path& path) {
     auto assets = smlt::get_app()->shared_assets.get();
-
-    S_INFO("Loading sounds...");
-
-    for(auto& snd: MENU_SOUNDS) {
-        dc99_doing(snd.path.str().c_str());
-        TIMED(snd.name.c_str());
-        smlt::SoundFlags flags;
-        flags.stream_audio = false;
-
-        if(!assets->find_sound(snd.name)) {
-            auto newtex = assets->new_sound_from_file(
-                snd.path, flags,
-                smlt::GARBAGE_COLLECT_NEVER
-                );
-            newtex->set_name(snd.name);
-        }
-
-        do_yield();
-    }
-
-    smlt::MeshLoadOptions opts;
-#ifdef __DREAMCAST__
-    opts.override_texture_extension = ".dtex";
-#endif
-
-    S_INFO("Loading meshes...");
-    for(auto& msh: MENU_MESHES) {
-        dc99_doing(msh.path.str().c_str());
-        TIMED(msh.name.c_str());
-        if(!assets->find_mesh(msh.name)) {
-            auto newtex = assets->new_mesh_from_file(
-                msh.path, smlt::VertexSpecification::DEFAULT, opts,
-                smlt::GARBAGE_COLLECT_NEVER
-                );
-            newtex->set_name(msh.name);
-        }
-
-        do_yield();
-    }
-}
-
-void load_menu_assets_3() {
-    auto assets = smlt::get_app()->shared_assets.get();
+    dc99_doing(path.str().c_str());
+    TIMED(name.c_str());
 
     smlt::TextureFlags flags;
     flags.mipmap = smlt::MIPMAP_GENERATE_NONE;
     flags.filter = smlt::TEXTURE_FILTER_BILINEAR;
 
-    S_INFO("Loading images...");
+    const bool is_persistent = std::any_of(
+        std::begin(PERSISTENT_TEXTURES), std::end(PERSISTENT_TEXTURES),
+        [&](auto& it) -> bool { return it.name == name; });
+    if(is_persistent) flags.auto_upload = false;
 
+    auto tex = assets->new_texture_from_file(path, flags, smlt::GARBAGE_COLLECT_NEVER);
+    if(!tex) return tex;
+    tex->set_name(name);
+    if(!is_persistent) tex->flush();
+    return tex;
+}
+
+smlt::TexturePtr menu_texture(const std::string& name) {
+    auto found = smlt::get_app()->shared_assets->find_texture(name);
+    if(found) return found;
     for(auto& tex: MENU_IMAGES) {
-        dc99_doing(tex.path.str().c_str());
-        TIMED(tex.name.c_str());
-        if(!assets->find_texture(tex.name)) {
-            bool is_persistent = std::find_if(
-             std::begin(PERSISTENT_TEXTURES),
-             std::end(PERSISTENT_TEXTURES),
-             [&](auto& it) -> bool { return it.name == tex.name;}
-            ) != std::end(PERSISTENT_TEXTURES);
+        if(tex.name == name) return load_image(tex.name, tex.path);
+    }
+    return smlt::TexturePtr();
+}
 
-            if(is_persistent) {
-                auto flags2 = flags;
-                flags2.auto_upload = false;
-                auto newtex = assets->new_texture_from_file(tex.path, flags2, smlt::GARBAGE_COLLECT_NEVER);
-                newtex->set_name(tex.name);
-            } else {
-                auto newtex = assets->new_texture_from_file(tex.path, flags, smlt::GARBAGE_COLLECT_NEVER);
-                newtex->set_name(tex.name);
-                newtex->flush();
-            }
-        }
+static smlt::SoundPtr load_sound(const std::string& name, const smlt::Path& path) {
+    dc99_doing(path.str().c_str());
+    TIMED(name.c_str());
+    smlt::SoundFlags flags;
+    flags.stream_audio = false;
+    auto snd = smlt::get_app()->shared_assets->new_sound_from_file(path, flags, smlt::GARBAGE_COLLECT_NEVER);
+    if(snd) snd->set_name(name);
+    return snd;
+}
 
+smlt::SoundPtr menu_sound(const std::string& name) {
+    auto found = smlt::get_app()->shared_assets->find_sound(name);
+    if(found) return found;
+    for(auto& snd: MENU_SOUNDS) {
+        if(snd.name == name) return load_sound(snd.name, snd.path);
+    }
+    return smlt::SoundPtr();
+}
+
+static smlt::MeshPtr load_mesh(const std::string& name, const smlt::Path& path) {
+    dc99_doing(path.str().c_str());
+    TIMED(name.c_str());
+    smlt::MeshLoadOptions opts;
+#ifdef __DREAMCAST__
+    opts.override_texture_extension = ".dtex";
+#endif
+    auto msh = smlt::get_app()->shared_assets->new_mesh_from_file(
+        path, smlt::VertexSpecification::DEFAULT, opts, smlt::GARBAGE_COLLECT_NEVER);
+    if(msh) msh->set_name(name);
+    return msh;
+}
+
+smlt::MeshPtr menu_mesh(const std::string& name) {
+    auto found = smlt::get_app()->shared_assets->find_mesh(name);
+    if(found) return found;
+    for(auto& msh: MENU_MESHES) {
+        if(msh.name == name) return load_mesh(msh.name, msh.path);
+    }
+    return smlt::MeshPtr();
+}
+
+void load_menu_assets_2() {
+    for(auto& snd: MENU_SOUNDS) {
+        menu_sound(snd.name);
         do_yield();
     }
+    for(auto& msh: MENU_MESHES) {
+        menu_mesh(msh.name);
+        do_yield();
+    }
+}
 
+static bool starts_with(const smlt::Path& path, const char* dir) {
+    return path.str().compare(0, strlen(dir), dir) == 0;
+}
+
+/* While the logos are up. The flags and other consoles' badges wait until somebody needs them */
+void load_menu_assets_3() {
+    for(auto& tex: MENU_IMAGES) {
+        if(starts_with(tex.path, "assets/ui/flags/") || starts_with(tex.path, "assets/ui/platforms/")) continue;
+        menu_texture(tex.name);
+        do_yield();
+    }
     S_INFO("Assets loaded.");
     menu_assets_loaded = true;
 }
@@ -309,8 +330,9 @@ void load_menu_assets(bool read_block_finalize) {
     {
         TIMED("ALL MENU ASSETS");
         load_menu_assets_1();
-        load_menu_assets_2();
-        load_menu_assets_3();
+        for(auto name: {"SFXNavigate", "SFXConfirm"}) menu_sound(name);
+        for(auto name: {"selector", "buttonA", "buttonB", "Background[Menu]", "vmu-lcd", "unknown", "dreamcast"}) menu_texture(name);
+        menu_assets_loaded = true;
     }
 
     if(read_block_finalize) {
@@ -337,12 +359,7 @@ void unload_menu_assets() {
         }
     }
 
-    for(auto& bin: MENU_BINARIES) {
-        auto b = assets->find_binary(bin.name);
-        if(b) {
-            b->set_garbage_collection_method(smlt::GARBAGE_COLLECT_PERIODIC);
-        }
-    }
+    /* DC99: the languages and the two menu sounds are small enough to stay (200 KB) */
 
     for(auto& tex: MENU_IMAGES) {
         auto t = assets->find_texture(tex.name);
@@ -353,7 +370,7 @@ void unload_menu_assets() {
 
     for(auto& snd: MENU_SOUNDS) {
         auto s = assets->find_sound(snd.name);
-        if(s) {
+        if(s && snd.name.compare(0, 3, "SFX") != 0) {
             s->set_garbage_collection_method(smlt::GARBAGE_COLLECT_PERIODIC);
         }
     }

@@ -270,6 +270,11 @@ void load_menu_assets_3();
 void load_menu_assets(bool read_block_finalize=true);
 void unload_menu_assets();
 
+/* DC99: find it, or load it now if it isn't there */
+smlt::TexturePtr menu_texture(const std::string& name);
+smlt::SoundPtr menu_sound(const std::string& name);
+smlt::MeshPtr menu_mesh(const std::string& name);
+
 template<typename SceneType>
 class Menu :
     public MessageBoxHolder,
@@ -376,7 +381,7 @@ protected:
         flags.mipmap = smlt::MIPMAP_GENERATE_NONE;
 
         if(!background_name.empty()) {
-            auto background_tex = smlt::get_app()->shared_assets->find_texture(background_name);
+            auto background_tex = load_all_assets ? menu_texture(background_name) : smlt::get_app()->shared_assets->find_texture(background_name);
             if(!background_tex) {
                 /* We have to load it anyway, this is probably the loading screen. We GC this one though. */
                 background_tex =

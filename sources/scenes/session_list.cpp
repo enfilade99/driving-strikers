@@ -302,9 +302,9 @@ void SessionListScene::fetch_game_list() {
                 statuslbl->resize(164 * ui_scale(), -1);
 
                 auto platform_image_from_name = [](const std::string& name) -> smlt::TexturePtr {
-                    auto tex = smlt::get_app()->shared_assets->find_texture(name);
+                    auto tex = menu_texture(name);
                     if(!tex) {
-                        return smlt::get_app()->shared_assets->find_texture("unknown");
+                        return menu_texture("unknown");
                     } else {
                         return tex;
                     }
@@ -507,7 +507,7 @@ void SessionListScene::build_menu_widgets() {
     title_->set_border_colour(smlt::Colour::NONE);
     title_->set_font("Kanit", 50 * ui_scale(), smlt::FONT_WEIGHT_BLACK, smlt::FONT_STYLE_ITALIC);
 
-    selector_ = smlt::get_app()->shared_assets->find_texture("selector");
+    selector_ = menu_texture("selector");
 
     connection_warning_ = overlay_->ui->new_widget_as_label("Error fetching sessions, unstable connection?");
     connection_warning_->set_background_colour(smlt::Colour::YELLOW);

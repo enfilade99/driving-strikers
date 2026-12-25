@@ -363,10 +363,10 @@ void VMUSelect::build_widgets() {
     title_->set_anchor_point(0.5f, 1.0f);
     title_->move_to(hw, h - screen_margin);
 
-    vmu_image_ = smlt::get_app()->shared_assets->find_texture("vmu");
-    vmu_image_silhouette_ = smlt::get_app()->shared_assets->find_texture("vmu-shadow");
-    vmu_icon_ = smlt::get_app()->shared_assets->find_texture("vmu-icon");
-    vmu_no_space_ = smlt::get_app()->shared_assets->find_texture("vmu-no-space");
+    vmu_image_ = menu_texture("vmu");
+    vmu_image_silhouette_ = menu_texture("vmu-shadow");
+    vmu_icon_ = menu_texture("vmu-icon");
+    vmu_no_space_ = menu_texture("vmu-no-space");
 
     rebuild_vmus();
 }

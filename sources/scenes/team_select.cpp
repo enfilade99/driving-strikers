@@ -37,8 +37,8 @@ void TeamSelect::load() {
     clubs_ = load_clubs();
     carousel_ = generate_carousel(1.0f, (config->type == GAME_TYPE_LEAGUE) ? -1.0f : 0.0f);
 
-    auto chevron_right = smlt::get_app()->shared_assets->find_texture("chevron_right");
-    auto chevron_left = smlt::get_app()->shared_assets->find_texture("chevron_left");
+    auto chevron_right = menu_texture("chevron_right");
+    auto chevron_left = menu_texture("chevron_left");
 
     right_chevron_ = overlay_->ui->new_widget_as_image(chevron_right);
     right_chevron_->scale_to(ui_scale().to_float(), ui_scale().to_float(),
@@ -70,7 +70,7 @@ void TeamSelect::load() {
     auto hw = window->width() / 2;
 
     if(config->type == GAME_TYPE_MATCH) {
-        qtex_ = smlt::get_app()->shared_assets->find_texture("question");
+        qtex_ = menu_texture("question");
         assert(qtex_);
 
         lhs_ = overlay_->ui->new_widget_as_image(qtex_);
@@ -125,7 +125,7 @@ smlt::ActorPtr TeamSelect::generate_carousel(float ratio, float y_shift, const s
         smlt::ui::Widget* title = nullptr;
 
         std::string logo_name = _F("{0}_logo").format(club.initials.str());
-        auto logo = smlt::get_app()->shared_assets->find_texture(logo_name);
+        auto logo = menu_texture(logo_name);
         assert(logo);
 
         title = stage_->ui->new_widget_as_image(logo);
@@ -134,7 +134,7 @@ smlt::ActorPtr TeamSelect::generate_carousel(float ratio, float y_shift, const s
         title->foreground_material()->set_cull_mode(smlt::CULL_MODE_BACK_FACE);
 
         std::string tex_name = _F("{0}_shield").format(club.initials.str());
-        auto tex = smlt::get_app()->shared_assets->find_texture(tex_name);
+        auto tex = menu_texture(tex_name);
         assert(tex);
 
         smlt::cr_yield();
@@ -323,7 +323,7 @@ void TeamSelect::select() {
             if(lhs_) {
                 auto shield_name = _F("{0}_shield").format(selected_club.initials.str());
                 lhs_->set_background_image(
-                    smlt::get_app()->shared_assets->find_texture(shield_name)
+                    menu_texture(shield_name)
                 );
             }
 
@@ -342,7 +342,7 @@ void TeamSelect::select() {
             if(rhs_) {
                 auto shield_name = _F("{0}_shield").format(selected_club.initials.str());
                 rhs_->set_background_image(
-                    smlt::get_app()->shared_assets->find_texture(shield_name)
+                    menu_texture(shield_name)
                 );
             }
 

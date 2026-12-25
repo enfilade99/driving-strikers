@@ -51,7 +51,7 @@ void TitleScene::load() {
     press_start_->move_to(window->width() / 2, 80 * ui_scale());
     press_start_->set_text_colour(smlt::Colour::WHITE);
 
-    chime_ = smlt::get_app()->shared_assets->find_sound("chime");
+    chime_ = menu_sound("chime");
     sfx_navigate_ = smlt::get_app()->shared_assets->find_sound("SFXNavigate");
     sfx_confirm_ = smlt::get_app()->shared_assets->find_sound("SFXConfirm");
 

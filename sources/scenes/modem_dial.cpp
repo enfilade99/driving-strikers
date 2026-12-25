@@ -46,7 +46,7 @@ void ModemDialScene::load() {
 
     target_scene_ = get_load_arg<std::string>(0);
 
-    ball_ = smlt::get_app()->shared_assets->find_mesh("ball");
+    ball_ = menu_mesh("ball");
     ball_actor_ = stage_->new_actor_with_mesh(ball_);
     ball_actor_->move_to(0.0f, 0.0f, -40.0f);
 
