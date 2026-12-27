@@ -204,3 +204,13 @@ Everything in the online build plus the below. Same message format, so one Pi se
   This doubles push, boost push, sideways grip and boost drain/refill. Physics step, gravity, ball and turn rate (200 deg/s) were already equal.
 - A car facing exactly away from the stick could stay stuck against a wall for good (`PlayerControllerGlobal::steer`). Fixed.
 - Pi server and disc must match, as always.
+
+## Disc 7 (Dec 27): getting online on the first press
+
+- Adam needed 2 or 3 tries to log in. A lost "who has this address?" question was only asked again after 5 s (KallistiOS), while
+  the game gave up on a server after 4 s, so one lost packet always meant a failed login. (Found by reading both; not caught on his console.)
+  Now: asked again after 1 s (tools/kos/07), and the login screen keeps trying by itself for 30 s, 50 s for the network address, B cancels.
+- Checked in the emulator: server switched on 20 s late (gets in by itself), cancel and retry, modem login, 10/10 cold boots,
+  a whole online match, leaving a second one, all menus and the language screen afterwards.
+- Server stress test at retail speed: nothing leaves the pitch (DC99_BOUNDS=1), all rooms close cleanly.
+- Server program unchanged since disc 6: no Pi update needed.
