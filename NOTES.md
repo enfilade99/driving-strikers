@@ -180,3 +180,15 @@ Everything in the online build plus the below. Same message format, so one Pi se
   NEEDS the new Pi server.
 - Paused online: Y switches SMOOTH / NORMAL / DIRECT (5 / 9 / 16 in predict_step), saved. NORMAL is what discs 1-3 do.
 - Checked: server killed mid-match gives a message and returns to the game list; 3 and 8 s without a connection are survived; 24 of 24 cold boots.
+
+## Disc 5 (Dec 27)
+
+- **Boost**: the B button climbed to full over a third of a second (and faded as slowly), and the push was `2 x boost`,
+  so the first ~0.17 s of boost pushed less than plain driving. B is now on/off, and a half-pressed trigger never
+  pushes less than no boost. The server has to have the same rule: update the Pi together with the disc.
+- **Stick changes reach the server sooner**: every frame with a network adapter, at once on a real change by modem.
+  Biggest single correction of the own car on a home line: 2.4 -> 0.3 (tools: DC99_DRIVE=2 on the Linux build).
+- Console and server physics were compared with a scripted drive (test disc word `drive`): the same up to the first wall.
+- **Crash backing out to the language screen after a match**: the menus forbade disc reads once loaded, so pictures
+  fetched on demand failed. Lock removed; showing a missing picture is no longer fatal.
+- Readout now starts with fps and "push" (how much the server changed our car's speed that second).
