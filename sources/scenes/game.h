@@ -352,6 +352,7 @@ private:
     bool synced_ = false;
     float tick_offset_ = 0.0f;             /* our tick minus the server's for the same moment of our input */
     float lead_ms_ = 0.0f;
+    float pushed_ = 0.0f;       /* how much the server changed our car's speed, this second */
     uint16_t tick_ = 0;
     uint16_t input_sent_tick_[128] = {0};
     uint16_t input_received_tick_[4] = {0};
@@ -525,6 +526,7 @@ public:
 
 private:
     std::map<smlt::network::ClientID, ClientInput> client_inputs_;
+    ClientInput sent_input_;                               /* DC99: what the server heard last */
     ClientInput my_input_;                                 /* DC99 */
     std::shared_ptr<NetworkCarController> my_controller_;
     smlt::sig::connection map_update_connection_;

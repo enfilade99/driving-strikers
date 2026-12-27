@@ -101,6 +101,17 @@ void GameScene::predict_step(float dt) {
         if(!body) continue;
 
         if(predicting_) {
+            if(dc99_driving() && i == my_car_ + 1) {   /* how hard is our own car being pushed about? */
+                static float sum_p = 0, sum_v = 0, sum_a = 0, most_v = 0, most_a = 0; static int n = 0;
+                const float a = std::abs(p.todo_yaw * part), v = (p.todo_v * part).length();
+                sum_p += (p.todo_p * part).length(); sum_v += v; sum_a += a;
+                most_v = std::max(most_v, v); most_a = std::max(most_a, a);
+                if(++n == 60) {
+                    printf("DC99COR pos %.2f speed %.2f turn %.1f most %.2f %.2f\n", sum_p, sum_v, sum_a * 57.3f, most_v, most_a * 57.3f);
+                    sum_p = sum_v = sum_a = most_v = most_a = 0; n = 0;
+                }
+            }
+            if(i == my_car_ + 1) pushed_ += (p.todo_v * part).length();
             const auto dp = p.todo_p * part;
             const auto dv = p.todo_v * part;
             if(dp.length_squared() > 0.000001f) {

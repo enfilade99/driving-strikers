@@ -335,9 +335,9 @@ void load_menu_assets(bool read_block_finalize) {
         menu_assets_loaded = true;
     }
 
-    if(read_block_finalize) {
-        smlt::get_app()->vfs->enable_read_blocking();
-    }
+    /* DC99: this used to forbid reading the disc from here on. Pictures are fetched when needed now, so after
+     * a match every one that wasn't loaded yet failed (and the language screen crashed on its flags) */
+    (void) read_block_finalize;
 }
 
 void unload_menu_assets() {

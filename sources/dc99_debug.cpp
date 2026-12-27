@@ -1,6 +1,8 @@
 #include "dc99_debug.h"
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
+#include <algorithm>
 
 float dc99_drive_time = -1.0f;
 static bool DRIVING = false;
@@ -17,6 +19,21 @@ bool dc99_driving() {
 void dc99_drive(float t, float& x, float& y, float& boost) {
     x = y = boost = 0.0f;
     if(t < 1.0f) return;
+#ifndef __DREAMCAST__
+    if(atoi(getenv("DC99_DRIVE")) == 2) {
+        /* Like a person: the stick swings to a new direction every third of a second or so, boost button now and then */
+        const int n = int(t / 0.37f);
+        auto way = [](int n) { return float((uint32_t(n) * 2654435761u) >> 16) * (6.2831853f / 65536.0f); };
+        const float in = std::min(1.0f, (t - n * 0.37f) / 0.06f);
+        const float a = way(n - 1), b = way(n);
+        x = std::cos(a) * (1.0f - in) + std::cos(b) * in;
+        y = std::sin(a) * (1.0f - in) + std::sin(b) * in;
+        static const bool ramp = getenv("DC99_RAMP") != nullptr;
+        const float bt = std::fmod(t, 2.0f);
+        boost = bt < 1.0f ? (ramp ? std::min(1.0f, bt * 3.0f) : 1.0f) : 0.0f;
+        return;
+    }
+#endif
     static const struct { float until, x, y, boost; } PLAN[] = {
         {2.0f, 0.8f, 0.6f, 0.0f}, {3.0f, 0.8f, 0.6f, 1.0f},      /* straight, then boost */
         {4.5f, 0.0f, -1.0f, 0.0f}, {5.5f, -1.0f, 0.0f, 0.0f},    /* two sharp turns */

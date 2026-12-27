@@ -134,6 +134,9 @@ void initialize_controller_axises(smlt::InputManager *input) {
 
         jump->set_positive_joystick_button(smlt::JOYSTICK_BUTTON_A);
         boost->set_positive_joystick_button(smlt::JOYSTICK_BUTTON_B);
+        /* DC99: on or off. By default a button climbs to full over a third of a second, and fades as slowly */
+        boost->set_force(1000.0f);
+        boost->set_return_speed(1000.0f);
 
         // Keyboard also activates first controller
         if(i == 0) {

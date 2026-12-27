@@ -296,7 +296,8 @@ void SphereCarBehaviour::apply_acceleration(float dt) {
 
     /* Limit boosting in the air */
     auto bm = (is_grounded_) ? profile_->boost_multiplier : profile_->boost_multiplier * 0.5f;
-    auto boost_multiplier = (is_boosting) ? bm * boost : 1.0f;
+    /* DC99: a half-pressed trigger used to push less than no boost at all */
+    auto boost_multiplier = !is_boosting ? 1.0f : is_grounded_ ? 1.0f + (bm - 1.0f) * boost : bm * boost;
     auto acc = controller_->acceleration();
 
     if(is_boosting) {

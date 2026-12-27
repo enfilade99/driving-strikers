@@ -1021,3 +1021,9 @@ sub(al + "/context.c", [
      "                for(int j = 0; j < dc99_src_top; ++j) {\n"),
     ('#include "private.h"\n', '#include "private.h"\n\nextern int dc99_src_top;\n'),
 ])
+
+# A picture that couldn't be loaded crashed the game the moment something tried to show it.
+sub(root + "/simulant/nodes/ui/image.cpp", [
+    ("    clear_layers();\n    set_background_image(texture);\n",
+     "    if(!texture) return;   /* DC99 */\n    clear_layers();\n    set_background_image(texture);\n"),
+])

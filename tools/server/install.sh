@@ -9,8 +9,10 @@
 set -e
 [ "$(id -u)" = 0 ] || { echo "Please run it with sudo"; exit 1; }
 cd "$(dirname "$0")"
+echo "1/3  Password accepted. Stopping the old version (this can take a minute, it is not stuck)..."
 systemctl stop dc99-strikers 2>/dev/null || true
 id dc99strikers >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin dc99strikers
+echo "2/3  Copying the new version..."
 mkdir -p /opt/dc99-strikers
 cp -r game ds_lobby.py uninstall.sh /opt/dc99-strikers/
 chown -R root:root /opt/dc99-strikers; chmod -R a+rX /opt/dc99-strikers; chmod 755 /opt/dc99-strikers/game/driving-strikers
@@ -39,6 +41,7 @@ WorkingDirectory=/opt/dc99-strikers
 StateDirectory=dc99-strikers
 Restart=always
 RestartSec=5
+TimeoutStopSec=5
 # The IRC server always comes first: limited memory and CPU, and first to go if the Pi runs short
 MemoryMax=300M
 CPUQuota=200%
@@ -59,6 +62,7 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 [Install]
 WantedBy=multi-user.target
 S
+echo "3/3  Starting it..."
 systemctl daemon-reload
 systemctl enable -q --now dc99-strikers
 sleep 3

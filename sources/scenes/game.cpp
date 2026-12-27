@@ -23,6 +23,7 @@
 #define PROFILE 0
 
 #include "game.h"
+#include "base/netconnect.h"
 #include "../behaviours/physics.h"
 #include "../options.h"
 #include "../constants.h"
@@ -2598,10 +2599,11 @@ void GameScene::watch_line(float dt) {
 void GameScene::update_net_readout(float dt) {
     if((net_.window += dt) < 1.0f) return;
     int lost = net_.expected > net_.got ? int(100.0f * float(net_.expected - net_.got) / float(net_.expected) + 0.5f) : 0;
-    char buf[96];
-    snprintf(buf, sizeof(buf), "ping %d (worst %d)  lost %d%%  gap %d  lead %d  off %.1f/%.1f%s",
-             int(net_.ping_ms + 0.5f), int(net_.worst_ping_ms + 0.5f), lost, int(net_.worst_gap_ms + 0.5f),
+    char buf[128];
+    snprintf(buf, sizeof(buf), "%d fps  push %.1f  ping %d (worst %d)  lost %d%%  gap %d  lead %d  off %.1f/%.1f%s",
+             int(app->stats->frames_per_second()), pushed_, int(net_.ping_ms + 0.5f), int(net_.worst_ping_ms + 0.5f), lost, int(net_.worst_gap_ms + 0.5f),
              int(lead_ms_), predicted_[1 + my_car_].worst_error, predicted_[0].worst_error, line_.slow ? "  half rate" : "");
+    pushed_ = 0.0f;
     for(auto& p: predicted_) p.worst_error = 0.0f;
     printf("DC99NET %s\n", buf);
     if(net_label_) net_label_->set_text(buf);
@@ -3644,9 +3646,18 @@ void GameScene::send_client_input_if_necessary(float dt) {
 
     time_since_last_input_broadcast_ += dt;
     watch_line(dt);
+    /* The later the server hears about the stick, the more it has to put our car right afterwards. With a
+     * network adapter there's room to say it every frame; by modem, at once when something really changes */
+    static const bool lan = has_lan_adapter();
+    const bool every_frame = lan && !line_.slow;
+    const bool changed = !line_.slow && (
+        jumps_pressed_ != sent_input_.jump_count || std::abs(my_input_.boost - sent_input_.boost) > 0.4f ||
+        std::abs(my_input_.x - sent_input_.x) > 0.25f || std::abs(my_input_.y - sent_input_.y) > 0.25f);
     const float every = INPUT_SNAPSHOT_RATE * (line_.slow ? 2.0f : 1.0f);
-    if(time_since_last_input_broadcast_ >= every) {
-        time_since_last_input_broadcast_ -= every;
+    if(time_since_last_input_broadcast_ >= every || every_frame || changed) {
+        time_since_last_input_broadcast_ = std::max(0.0f, std::min(every, time_since_last_input_broadcast_ - every));
+        sent_input_ = my_input_;
+        sent_input_.jump_count = jumps_pressed_;
 
         netmsg::ClientInputMessage msg;
 
