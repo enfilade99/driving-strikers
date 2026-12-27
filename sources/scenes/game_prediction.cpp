@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "../dc99_debug.h"
 #include "../options.h"
 // DC99: prediction for online players.
@@ -84,6 +85,24 @@ void GameScene::fixed_update(float dt) {
                    predicted_[i + 1].todo_p.length(), predicted_[i + 1].todo_v.length());
         }
     }
+#ifndef __DREAMCAST__
+    {   /* DC99_BOUNDS=1: how far out does anything ever get? For stress tests of the server */
+        static const bool on = getenv("DC99_BOUNDS") != nullptr;
+        static float most[4] = {0, 0, 0, 0}; static int n = 0;
+        if(on && !is_client() && ball_) {
+            for(int i = 0; i <= int(config->car_count); ++i) {
+                if((i && !cars_[i - 1])) continue;
+                auto b = predicted_body(i);
+                if(!b) continue;
+                const auto q = b->position();
+                if(!(std::abs(q.x) < 1e6f) || !(std::abs(q.y) < 1e6f) || !(std::abs(q.z) < 1e6f)) printf("DC99 BOUNDS broken number, thing %d\n", i);
+                most[0] = std::max(most[0], std::abs(q.x)); most[1] = std::max(most[1], q.y);
+                most[2] = std::max(most[2], std::abs(q.z)); most[3] = std::min(most[3], q.y);
+            }
+            if(++n % 1800 == 0) printf("DC99 BOUNDS x %.0f z %.0f high %.0f low %.1f\n", most[0], most[2], most[1], most[3]);
+        }
+    }
+#endif
     if(is_client() && ball_) predict_step(dt);
     ++tick_;
 }
