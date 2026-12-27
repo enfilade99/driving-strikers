@@ -14,3 +14,9 @@ void dc99_doing(const char* what);
 void dc99_expect_done_in(int seconds);
 
 void dc99_run_tests();
+
+/* For measuring: a scripted driver that does the same thing offline and online. Test disc word "drive",
+ * or DC99_DRIVE=1 on Linux. t = seconds since kick-off */
+bool dc99_driving();
+void dc99_drive(float t, float& x, float& y, float& boost);
+extern float dc99_drive_time;

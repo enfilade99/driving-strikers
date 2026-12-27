@@ -1,4 +1,26 @@
 #include "dc99_debug.h"
+#include <cmath>
+#include <cstdlib>
+
+float dc99_drive_time = -1.0f;
+static bool DRIVING = false;
+
+bool dc99_driving() {
+#ifndef __DREAMCAST__
+    static const bool env = getenv("DC99_DRIVE") != nullptr;
+    return env;
+#else
+    return DRIVING;
+#endif
+}
+
+void dc99_drive(float t, float& x, float& y, float& boost) {
+    x = y = boost = 0.0f;
+    if(t < 1.0f) return;
+    t = std::fmod(t - 1.0f, 12.0f);
+    x = (t < 2.5f || (t >= 5.0f && t < 7.5f)) ? 1.0f : -1.0f;       /* up and down the pitch */
+    if((t >= 6.0f && t < 7.0f) || (t >= 9.0f && t < 10.0f)) boost = 1.0f;
+}
 
 #ifndef __DREAMCAST__
 void dc99_debug_start() {}
@@ -152,7 +174,9 @@ void dc99_run_tests() {
     *app->vfs->read_file("assets/dc99/test.txt") >> what;
     printf("DC99TEST %s\n", what.c_str());
 
-    if(what == "crash") {
+    if(what == "drive") {
+        DRIVING = true;
+    } else if(what == "crash") {
         thd_sleep(1000);
         asm volatile(".word 0xfffd");
     } else if(what == "freeze") {

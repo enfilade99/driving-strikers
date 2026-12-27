@@ -1,3 +1,4 @@
+#include "../dc99_debug.h"
 #include "../options.h"
 // DC99: prediction for online players.
 //
@@ -43,8 +44,12 @@ void GameScene::update_own_input(float dt) {
     /* "Pressed" lasts a single frame, so this has to be watched every frame, not only when we send */
     bool jump = input->axis_was_pressed("Controller0_Jump");
 
+    if(dc99_driving()) {
+        dc99_drive(dc99_drive_time, my_input_.x, my_input_.y, my_input_.boost);
+        jump = false;
+    }
 #ifdef DC99_SERVER
-    {   /* The test player (dc99_server.cpp --dc99-join): goes for the ball, jumps and boosts now and then */
+    else {   /* The test player (dc99_server.cpp --dc99-join): goes for the ball, jumps and boosts now and then */
         static smlt::RandomGenerator rng;
         auto to_ball = ball_->absolute_position() - cars_[my_car_]->absolute_position();
         smlt::Vec2 dir(to_ball.x, to_ball.z);
@@ -66,6 +71,18 @@ void GameScene::update_own_input(float dt) {
 }
 
 void GameScene::fixed_update(float dt) {
+    if(dc99_driving() && ball_) {
+        dc99_drive_time = status_ == GAME_STATUS_PLAYING ? dc99_drive_time + dt : -dt;
+        const int me = is_client() ? my_car_ : 0;
+        int n = is_client() || !config->dedicated ? 1 : config->car_count;
+        for(int i = me; i < me + n; ++i) {
+            if((tick_ % 3) || !cars_[i] || (is_client() && !predicting_)) continue;
+            auto b = predicted_body(i + 1);
+            auto v = b->linear_velocity(); auto p = b->position();
+            printf("DC99DRV %d %d %.2f x %.1f z %.1f y %.1f v %.1f todo %.2f %.1f\n", i, int(tick_), dc99_drive_time, p.x, p.z, p.y, v.length(),
+                   predicted_[i + 1].todo_p.length(), predicted_[i + 1].todo_v.length());
+        }
+    }
     if(is_client() && ball_) predict_step(dt);
     ++tick_;
 }

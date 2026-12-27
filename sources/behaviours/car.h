@@ -26,6 +26,7 @@
 #include "../networking/utils.h"
 #include "../scenes/base/game_config_holder.h"
 #include "../options.h"
+#include "../dc99_debug.h"
 #include "../misc/onscreen_controls.h"
 
 namespace smlt {
@@ -177,6 +178,11 @@ public:
     }
 
     virtual float axis_value(const std::string& axis) const {
+        if(dc99_driving()) {
+            float x, y, b;
+            dc99_drive(dc99_drive_time, x, y, b);
+            return axis == h_axis_ ? x : axis == v_axis_ ? y : axis == b_axis_ ? b : 0.0f;
+        }
         if(onscreen_controls_) {
             if(axis == v_axis_) {
                 return onscreen_controls_->direction().y;

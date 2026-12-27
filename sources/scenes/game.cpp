@@ -3301,7 +3301,7 @@ void GameScene::spawn_car(const CarConfig& car_config, Strategy strategy) {
         );
 
         create_marker();
-    } else if(type == GAME_CONTROLLER_NULL) {
+    } else if(type == GAME_CONTROLLER_NULL || dc99_driving()) {
         controllers_[car_count_] = std::make_shared<NullController>();
 
         if(car_count_ < config->human_player_count) {
