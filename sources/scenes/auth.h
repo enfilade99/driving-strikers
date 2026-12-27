@@ -46,6 +46,7 @@ private:
     float keyboard_wait_ = 0.0f;
     void ask_for_name();
     void connect();
+    bool cancelled_ = false;
     const char* problem_ = "";    /* DC99: shown when it didn't work */
 
     enum AuthCodeStatus {

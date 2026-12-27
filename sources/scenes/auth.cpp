@@ -68,12 +68,31 @@ AuthScene::AuthCodeStatus AuthScene::generate_auth_code() {
 #ifdef __DREAMCAST__
     if(!network_device_needs_connection_to_work()) {
         problem_ = "No network found.\nIs the cable plugged in?";
-        if(!start_lan()) return AUTH_CODE_STATUS_FAILED;
+        url_->set_text(_T("Starting the network..."));
+        if(!start_lan(&cancelled_)) return AUTH_CODE_STATUS_FAILED;
     }
-    problem_ = "Couldn't reach DC99 Online.\nPlease try again in a moment.";
-    if(!find_server()) return AUTH_CODE_STATUS_FAILED;
 #endif
-    return refresh_auth_token() ? AUTH_CODE_STATUS_READY : AUTH_CODE_STATUS_FAILED;
+    /* The first packets on a network that just woke up often get lost, so one failed try means nothing.
+     * Keep going by ourselves instead of sending the player back to the menu to press ONLINE again */
+    problem_ = "Couldn't reach DC99 Online.\nPlease try again in a moment.";
+    url_->set_text(_T("Connecting..."));
+    const auto give_up = smlt::TimeKeeper::now_in_us() + 30 * 1000000ull;
+    for(int tries = 1; !cancelled_; ++tries) {
+#ifdef __DREAMCAST__
+        const bool found = find_server();
+#else
+        const bool found = true;
+#endif
+        if(found && !cancelled_ && refresh_auth_token()) {
+            printf("DC99LOGIN ok, try %d\n", tries);
+            return AUTH_CODE_STATUS_READY;
+        }
+        printf("DC99LOGIN try %d failed (%s)\n", tries, found ? "login" : "no answer");
+        if(smlt::TimeKeeper::now_in_us() > give_up) break;
+        if(!cancelled_) url_->set_text(_F("Still trying... ({0})").format(tries + 1));
+        smlt::cr_yield_for(smlt::Seconds(1.0f));
+    }
+    return AUTH_CODE_STATUS_FAILED;
 }
 
 
@@ -85,7 +104,7 @@ void AuthScene::load() {
     build_menu_widgets();
 
     set_menu_actions({
-        MenuAction{'B', _T("CANCEL"), "Fire2", [&](){transition_activate("menu");}},
+        MenuAction{'B', _T("CANCEL"), "Fire2", [&](){cancelled_ = true; transition_activate("menu");}},
     });
 
     background_pipeline_->deactivate();
@@ -94,6 +113,7 @@ void AuthScene::load() {
 }
 
 void AuthScene::activate() {
+    cancelled_ = false;
     if(get_options()->name_chosen) {
         connect();
     } else {
@@ -219,5 +239,6 @@ void AuthScene::update(float dt) {
 }
 
 void AuthScene::unload() {
+    cancelled_ = true;
     if(signed_in_already_.is_initialized()) smlt::cr_await(signed_in_already_);
 }

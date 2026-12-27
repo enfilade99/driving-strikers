@@ -13,3 +13,5 @@ The GitHub build applies these to the KallistiOS inside `kazade/dreamcast-sdk` a
 By DC99:
 - 05: `poll()` and the network thread could lock each other up for good when a packet arrived at the wrong moment.
 - 06: new thread stacks are filled with a pattern, so the debug screen can show how close any of them came to overflowing.
+- 07: a lost "who has this address?" is asked again after 1 second instead of 5. Connections with a shorter time limit
+  than that could never survive losing it.

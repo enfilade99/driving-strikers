@@ -1,0 +1,18 @@
+diff --git a/kernel/net/net_arp.c b/kernel/net/net_arp.c
+index d80e7e89..6886b4d6 100644
+--- a/kernel/net/net_arp.c
++++ b/kernel/net/net_arp.c
+@@ -100,11 +100,11 @@ static int net_arp_gc(netif_t *nif) {
+                 continue;
+             }
+ 
+-            /* If the entry is incomplete and it's been more than 5 seconds
++            /* If the entry is incomplete and it's been more than a second
+                since we queried it, try again. */
+             if(a1->mac[0] == 0 && a1->mac[1] == 0 && a1->mac[2] == 0 &&
+                a1->mac[3] == 0 && a1->mac[4] == 0 && a1->mac[5] == 0 &&
+-               now > (a1->timestamp + 5 * 1000)) {
++               now > (a1->timestamp + 1 * 1000)) {
+                 net_arp_query(nif, a1->ip);
+             }
+         }

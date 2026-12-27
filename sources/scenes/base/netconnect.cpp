@@ -46,7 +46,7 @@ static bool lan_ready() {
     return net_default_dev && net_default_dev->ip_addr[0];
 }
 
-bool start_lan() {
+bool start_lan(const bool* stop) {
     if(!has_lan_adapter()) return false;
     if(lan_ready() && !ASKING) return true;
 
@@ -58,13 +58,14 @@ bool start_lan() {
         }
     }
 
-    const auto give_up = smlt::TimeKeeper::now_in_us() + 20 * 1000000ull;
-    while(ASKING && smlt::TimeKeeper::now_in_us() < give_up) smlt::cr_yield_for(smlt::Seconds(0.05f));
+    /* A lost first question costs 4 s, a second one 8 more, and some switches need 30 s to wake up */
+    const auto give_up = smlt::TimeKeeper::now_in_us() + 50 * 1000000ull;
+    while(ASKING && !(stop && *stop) && smlt::TimeKeeper::now_in_us() < give_up) smlt::cr_yield_for(smlt::Seconds(0.05f));
     return !ASKING && lan_ready();
 }
 #else
 bool has_lan_adapter() { return true; }
-bool start_lan() { return true; }
+bool start_lan(const bool*) { return true; }
 #endif
 
 bool has_network_device() {
