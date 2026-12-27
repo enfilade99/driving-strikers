@@ -212,10 +212,18 @@ void SphereCarBehaviour::update_wheels(float dt) {
 
 void SphereCarBehaviour::fixed_update(float dt) {
     check_ground(dt);
-    apply_acceleration(dt);
+
+    /* DC99: the retail disc runs this whole function twice for every physics step (its engine called it twice),
+     * and the game was tuned that way: twice the push, twice the grip, and boost that drains and fills twice as
+     * fast. Newer engines call it once, which left the cars at well under half their retail acceleration.
+     * Measured in the retail disc's memory: 80 of push where one call gives 40, 160 when boosting.
+     * Jumping stays single: retail blocked the second one. */
+    for(int i = 0; i < 2; ++i) {
+        apply_acceleration(dt);
+        apply_friction(dt);
+        apply_gravity(dt);
+    }
     apply_jump(dt);
-    apply_friction(dt);
-    apply_gravity(dt);
 
     car_body_->move_to(ball_body_->position() + smlt::Vec3(0, (-sphere_radius_) + (profile_->box_height), 0));
 #ifdef DC99_SCREEN_LOG
