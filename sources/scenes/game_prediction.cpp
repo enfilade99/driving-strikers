@@ -72,14 +72,15 @@ void GameScene::update_own_input(float dt) {
 
 void GameScene::fixed_update(float dt) {
     if(dc99_driving() && ball_) {
-        dc99_drive_time = status_ == GAME_STATUS_PLAYING ? dc99_drive_time + dt : -dt;
+        dc99_drive_time = status_ == GAME_STATUS_PLAYING && !game_halted_ ? dc99_drive_time + dt : -dt;
         const int me = is_client() ? my_car_ : 0;
         int n = is_client() || !config->dedicated ? 1 : config->car_count;
         for(int i = me; i < me + n; ++i) {
-            if((tick_ % 3) || !cars_[i] || (is_client() && !predicting_)) continue;
+            if((tick_ % 2) || !cars_[i] || (is_client() && !predicting_)) continue;
             auto b = predicted_body(i + 1);
             auto v = b->linear_velocity(); auto p = b->position();
-            printf("DC99DRV %d %d %.2f x %.1f z %.1f y %.1f v %.1f todo %.2f %.1f\n", i, int(tick_), dc99_drive_time, p.x, p.z, p.y, v.length(),
+            printf("DC99DRV %d %d %.2f x %.1f z %.1f y %.1f v %.1f yaw %.2f todo %.2f %.1f\n", i, int(tick_), dc99_drive_time, p.x, p.z, p.y, v.length(),
+                   Snap::yaw_of(cars_[i]->behaviour<SphereCarBehaviour>()->box_body()->rotation()),
                    predicted_[i + 1].todo_p.length(), predicted_[i + 1].todo_v.length());
         }
     }

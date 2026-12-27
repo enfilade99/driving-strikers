@@ -17,9 +17,16 @@ bool dc99_driving() {
 void dc99_drive(float t, float& x, float& y, float& boost) {
     x = y = boost = 0.0f;
     if(t < 1.0f) return;
-    t = std::fmod(t - 1.0f, 12.0f);
-    x = (t < 2.5f || (t >= 5.0f && t < 7.5f)) ? 1.0f : -1.0f;       /* up and down the pitch */
-    if((t >= 6.0f && t < 7.0f) || (t >= 9.0f && t < 10.0f)) boost = 1.0f;
+    static const struct { float until, x, y, boost; } PLAN[] = {
+        {2.0f, 0.8f, 0.6f, 0.0f}, {3.0f, 0.8f, 0.6f, 1.0f},      /* straight, then boost */
+        {4.5f, 0.0f, -1.0f, 0.0f}, {5.5f, -1.0f, 0.0f, 0.0f},    /* two sharp turns */
+        {6.5f, -1.0f, 0.0f, 1.0f}, {8.0f, 0.0f, 1.0f, 0.0f},
+        {10.0f, 0.0f, 0.0f, 0.0f},                               /* roll out */
+    };
+    t = std::fmod(t - 1.0f, 10.0f);
+    for(auto& p: PLAN) {
+        if(t < p.until) { x = p.x; y = p.y; boost = p.boost; return; }
+    }
 }
 
 #ifndef __DREAMCAST__
