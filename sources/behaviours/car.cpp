@@ -587,6 +587,15 @@ float PlayerControllerGlobal::steer() const {
             }
         }
 
+        /* DC99: the check above needs exact numbers, and rounding often misses it. Then a car facing exactly
+         * away from where the stick points never turned: nose against a wall, it stayed there for good */
+        if(std::abs(d) < 0.02f) {
+            const auto forward = body_->forward();
+            if(forward.x * dir.x + forward.z * dir.y < 0.0f) {
+                d = d < 0.0f ? -1.0f : 1.0f;
+            }
+        }
+
         float steer = smlt::clamp(d, -1.0f, 1.0f);
         return steer;
     } else {

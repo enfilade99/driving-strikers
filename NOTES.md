@@ -192,3 +192,15 @@ Everything in the online build plus the below. Same message format, so one Pi se
 - **Crash backing out to the language screen after a match**: the menus forbade disc reads once loaded, so pictures
   fetched on demand failed. Lock removed; showing a missing picture is no longer fatal.
 - Readout now starts with fps and "push" (how much the server changed our car's speed that second).
+
+## Disc 6 (Dec 27): retail car speed
+
+- Adam: "the cars are driving slow offline and online... I just remember faster cars". He was right. Measured in Flycast by
+  reading car position, forces and match clock from memory, same routine on the untouched retail disc and on ours:
+  1.1 s sprint 32 -> 102 on retail, 30 -> 62 on ours (28/s2 against ~65).
+- Game code and every CarProfile number are the same in both. The retail disc calls `SphereCarBehaviour::fixed_update`
+  twice per physics step (force on the 1000 kg car: 40000, then 80000, then the step; boost drains 0.9/s where the source
+  says 0.5). The public engine we build with calls it once. Now the driving part runs twice in `fixed_update`; jump stays single.
+  This doubles push, boost push, sideways grip and boost drain/refill. Physics step, gravity, ball and turn rate (200 deg/s) were already equal.
+- A car facing exactly away from the stick could stay stuck against a wall for good (`PlayerControllerGlobal::steer`). Fixed.
+- Pi server and disc must match, as always.
