@@ -391,17 +391,44 @@ void SphereCarBehaviour::apply_jump(float dt) {
     /* DC99: timed in game time. This used to be reset once per drawn frame, so a car
      * that still counted as "on the ground" on the next frame got a second push on
      * top of the first - and more often the higher the frame rate */
-    if(jump_cooldown_ > 0.0f) {
-        jump_cooldown_ -= dt;
-        return;
-    }
+    const bool held = controller_->jump() > 0.01f;
+    const bool pressed = held && !jump_held_;
+    jump_held_ = held;
+
+    if(jump_cooldown_ > 0.0f) jump_cooldown_ -= dt;
 
     if(!is_grounded_) {
+        /* DC99: once per jump, a second one in the air. Stick centred: higher. Stick pushed: a dash that way */
+        if(pressed && can_jump_again_) {
+            can_jump_again_ = false;
+            auto v = ball_body_->linear_velocity();
+            const auto stick = controller_->stick();
+            auto way = controller_->rc() ? car_body_->right() * stick.x + car_body_->forward() * stick.y
+                                         : smlt::Vec3(stick.x, 0.0f, -stick.y);
+            way.y = 0.0f;
+            if(way.length_squared() > 0.16f) {
+                way.normalize();
+                v += way * 38.0f;
+                const float flat = std::sqrt(v.x * v.x + v.z * v.z);
+                if(flat > 115.0f) {     /* no faster than a car can go anyway */
+                    v.x *= 115.0f / flat;
+                    v.z *= 115.0f / flat;
+                }
+                v.y = std::max(v.y, 6.0f);
+            } else {
+                v.y = std::max(v.y, 0.0f) + 24.0f;
+            }
+            ball_body_->set_linear_velocity(v);
+        }
         return;
     }
 
-    float j = smlt::clamp(controller_->jump(), 0.0f, 1.0f);
-    if(std::abs(j) <= 0.01f) {
+    if(jump_cooldown_ > 0.0f) {
+        return;
+    }
+    can_jump_again_ = false;
+
+    if(!held) {
         return;
     }
 
@@ -412,6 +439,7 @@ void SphereCarBehaviour::apply_jump(float dt) {
         ball_body_->add_acceleration_force(smlt::Vec3::POSITIVE_Y * (wanted / dt));
     }
     jump_cooldown_ = 0.25f;
+    can_jump_again_ = true;
 }
 
 

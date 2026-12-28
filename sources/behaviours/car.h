@@ -71,6 +71,9 @@ public:
     /* DC99: steered like an RC car: left and right turn the car itself, and only while it rolls */
     virtual bool rc() const { return false; }
 
+    /* DC99: where the stick is, right and up */
+    virtual smlt::Vec2 stick() const { return smlt::Vec2(); }
+
     /* Do something when boost actually happens */
     virtual void on_boosting(bool, float) {}
 
@@ -246,6 +249,7 @@ public:
 
     float steer() const override;
     bool rc() const override { return get_options()->rc; }
+    smlt::Vec2 stick() const override { return enabled_ ? smlt::Vec2(axis_value(h_axis_), axis_value(v_axis_)) : smlt::Vec2(); }
 
     float jump() const override {
         if(!enabled_) {

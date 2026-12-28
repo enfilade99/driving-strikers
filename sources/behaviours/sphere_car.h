@@ -125,6 +125,8 @@ private:
 
     bool is_grounded_ = false;
     float jump_cooldown_ = 0.0f;   /* DC99: seconds until another jump is allowed */
+    bool jump_held_ = false;       /* DC99: for the second jump, in the air */
+    bool can_jump_again_ = false;
     float boost_charge_rate_ = 1.0f;
     float boost_discharge_rate_ = 0.5f;
     float boost_level_ = 1.0f;

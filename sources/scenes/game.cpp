@@ -1973,6 +1973,7 @@ void GameScene::update(float dt) {
     char buffer[10] = {0};
     strftime(buffer, sizeof(buffer), "%M:%S", &time);
     time_label_->set_text(std::string(buffer));
+    update_boost_bar();
 
     /* FIXME: Probably better as a behaviour to avoid this special case */
     if(propsPoster_) {
@@ -2835,6 +2836,8 @@ void GameScene::deactivate() {
 }
 
 void GameScene::unload() {
+    boost_bar_ = nullptr;
+    boost_shown_ = -1;
     onscreen_controls_.reset();
     scene_alive_check_.reset();
     level_state_.reset();
@@ -4024,6 +4027,38 @@ void GameScene::display_match_summary() {
 }
 
 /* DC99: which camera distance is in use, under the pause menu */
+/* DC99: how much boost is left. Only when one person plays on this screen */
+void GameScene::update_boost_bar() {
+    int mine = -1;
+    if(is_client()) {
+        mine = my_car_;
+    } else {
+        for(int i = 0; i < int(config->car_count); ++i) {
+            if(!dynamic_cast<PlayerControllerGlobal*>(controllers_[i].get())) continue;
+            if(mine != -1) return;
+            mine = i;
+        }
+    }
+    if(config->auto_mode || mine < 0 || !cars_[mine]) return;
+
+    if(!boost_bar_) {
+        boost_bar_ = overlay_->ui->new_widget_as_progress_bar(0.0f, 20.0f, 20.0f);
+        boost_bar_->set_text("");
+        boost_bar_->set_border_width(0);
+        boost_bar_->resize(130 * ui_scale(), 12 * ui_scale());
+        boost_bar_->set_anchor_point(0.0f, 0.0f);
+        boost_bar_->move_to(36 * ui_scale(), 36 * ui_scale());
+        boost_bar_->set_background_colour(smlt::Colour(0.0f, 0.0f, 0.0f, 0.55f));
+        boost_bar_->set_foreground_colour(smlt::Colour::from_bytes(255, 150, 30, 255));
+    }
+    /* In steps: every change means drawing it anew */
+    const int level = int(cars_[mine]->behaviour<SphereCarBehaviour>()->boost_level() * 20.0f + 0.5f);
+    if(level != boost_shown_) {
+        boost_shown_ = level;
+        boost_bar_->set_value(level);
+    }
+}
+
 void GameScene::update_camera_label() {
     if(!camera_label_) {
         camera_label_ = overlay_->ui->new_widget_as_label("");

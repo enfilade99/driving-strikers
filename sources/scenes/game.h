@@ -360,6 +360,9 @@ private:
     uint16_t input_received_tick_[4] = {0};
     int my_car_ = 0;
     void update_own_input(float dt);
+    smlt::ui::ProgressBar* boost_bar_ = nullptr;
+    int boost_shown_ = -1;
+    void update_boost_bar();
     void reconcile(const netmsg::SnapshotMessage& msg);
     void predict_step(float dt);
     void fixed_update(float dt) override;

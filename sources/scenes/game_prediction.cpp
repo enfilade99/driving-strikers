@@ -70,6 +70,9 @@ void GameScene::update_own_input(float dt) {
             my_input_.rtrigger = 1.0f - my_input_.ltrigger;
         }
         jump = rng.int_in_range(0, 150) == 1;
+        static int again = 0;
+        if(again && !--again) jump = true;
+        else if(jump && rng.int_in_range(0, 1)) again = 18;
     }
 #endif
 
@@ -153,7 +156,12 @@ void GameScene::fixed_update(float dt) {
 void GameScene::predict_step(float dt) {
     /* Smooth hides jitter better, direct follows the server more closely. Changed with Y while paused */
     static const float SPEEDS[] = {5.0f, 9.0f, 16.0f};
-    const float part = std::min(1.0f, dt * SPEEDS[get_options()->online_feel]);
+    float speed = SPEEDS[get_options()->online_feel];
+#ifndef __DREAMCAST__
+    static const char* const test = getenv("DC99_FEEL");
+    if(test) speed = atof(test);
+#endif
+    const float part = std::min(1.0f, dt * speed);
 
     for(int i = 0; i <= int(config->car_count); ++i) {
         if(i && !cars_[i - 1]) continue;
