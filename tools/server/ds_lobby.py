@@ -189,6 +189,13 @@ def clean_name(raw):
     return name or "Player"
 
 
+# What a match sends changes now and then. A disc that speaks an older version gets a notice instead of a broken
+# match. Goes up together with ONLINE_PROTOCOL_ID in sources/scenes/config.h (discs before 3 don't say)
+VERSION = 3
+OUTDATED = "This disc is out of date.\nPlease get the new DC99 patch\nto play online."
+old_discs = set()               # their passes
+
+
 def login(raw, old_token=""):
     """A name nobody else is using right now. Coming back with your old pass keeps your name."""
     with lock:
@@ -233,6 +240,9 @@ class Handler(BaseHTTPRequestHandler):
                 logins.move_to_end(token)
                 seen[token] = time.time()
             return logins.get(token)
+
+    def old_disc(self):
+        return (self.headers.get("X-Reality-Jump-Token") or "").strip() in old_discs
 
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -280,6 +290,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, {"rows": top, "you": me or "", "total": len(rows)})
         elif path in ("", "/ds", "/ds/web"):
             self.reply(200, web_page(), "text/html; charset=utf-8")
+        elif path == "/ds/rooms" and self.old_disc():
+            self.reply(200, {"sessions": [], "has_next": False, "has_prev": False, "message": OUTDATED})
         elif path == "/ds/rooms":
             with lock:
                 live = [{"id": r.id, "host_name": r.host, "player_count": r.players, "status":
@@ -296,12 +308,18 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.partition("?")[0].rstrip("/")
         if path == "/ds/login":
             who = login(data.get("name", ""), (self.headers.get("X-Reality-Jump-Token") or "").strip())
-            log("login", who["name"], self.client_address[0])
+            outdated = data.get("v") != VERSION
+            with lock:
+                (old_discs.add if outdated else old_discs.discard)(who["token"])
+                old_discs.intersection_update(logins)
+            log("login", who["name"], self.client_address[0], "(OLD DISC)" if outdated else "")
             return self.reply(200, who)
 
         name = self.who()
         if not name:
             return self.reply(401)
+        if self.old_disc():
+            return self.reply(426)
 
         if path == "/ds/rooms":
             room = make_room(name)

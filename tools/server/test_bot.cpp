@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
     double start_after = argc > 6 ? atof(argv[6]) : 0;
     float lag = argc > 7 ? atof(argv[7]) : 0, loss = argc > 8 ? atof(argv[8]) : 0;
 
-    auto tok = field(post(host, port, "/ds/login", "", "{\"name\": \"" + name + "\"}"), "token");
+    auto tok = field(post(host, port, "/ds/login", "", "{\"name\": \"" + name + "\", \"v\": 3}"), "token");
     std::string id;
     if(make) id = field(post(host, port, "/ds/rooms", tok, "{}"), "id");
     else id = field(http(host, port, "GET /ds/rooms?page=1 HTTP/1.0\r\n\r\n"), "id");

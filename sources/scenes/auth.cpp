@@ -47,7 +47,7 @@ bool AuthScene::refresh_auth_token() {
     auto p = smlt::http::post(
         _F("{0}://{1}/ds/login").format(opts->protocol(), opts->domain),
         smlt::http::QueryParams(),
-        std::string("{\"name\": \"") + smlt::network::json_escape(opts->player_name.encode()) + "\"}",
+        std::string("{\"name\": \"") + smlt::network::json_escape(opts->player_name.encode()) + "\", \"v\": 3}",   /* VERSION in ds_lobby.py */
         smlt::http::Headers{{"Content-Type", "application/json"}, {"X-Reality-Jump-Token", opts->auth_token}},   /* keeps our name if we were on before */
         smlt::http::RequestSettings()
     );
