@@ -192,7 +192,7 @@ def clean_name(raw):
 # What a match sends changes now and then. A disc that speaks an older version gets a notice instead of a broken
 # match. Goes up together with ONLINE_PROTOCOL_ID in sources/scenes/config.h (discs before 3 don't say)
 VERSION = 3
-OUTDATED = "This disc is out of date.\nPlease get the new DC99 patch\nto play online."
+OUTDATED = "Old disc! Get the new DC99 patch to play."
 old_discs = set()               # their passes
 
 

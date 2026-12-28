@@ -214,3 +214,19 @@ Everything in the online build plus the below. Same message format, so one Pi se
   a whole online match, leaving a second one, all menus and the language screen afterwards.
 - Server stress test at retail speed: nothing leaves the pitch (DC99_BOUNDS=1), all rooms close cleanly.
 - Server program unchanged since disc 6: no Pi update needed.
+
+## Disc 8 (Dec 28): modem, controls, second jump. Needs the Pi update that comes with it
+
+- **Hopping and jumping cars by modem** (Adam's first modem match on real hardware). Two causes, both ours:
+  other cars were simulated with nobody at the wheel, so they slowed down between snapshots and got pulled forward again
+  (snapshots now carry each car's throttle, 4 bits; `RemoteController`), and height was brought forward by the whole delay with no
+  regard for the ground (`reconcile`, "Up and down needs its own rules").
+  On a simulated 33.6k line (~210 ms ping): hops 404 -> 21 a minute, sliding 26 -> 15; on a home line sliding 15 -> 2..6.
+  Tools: DC99_SMOOTH=1 with lagtest.py, RATE=33.
+- **Steering: RC CAR** (options, or B while paused): left/right turn the car, gas R, reverse L, wheels only steer while rolling.
+  The top bit of `ltrigger` tells the server. Rate and stick curve are guesses: `apply_steering` 0.8 and `steer()` 0.45/0.55.
+- **Buttons** for jump, boost, gas (a second boost with normal steering) and reverse, `apply_button_map`. Same map for every pad.
+- **Second jump** in the air: stick centred = higher (+24), pushed = dash (+38, never above 115). Boost meter bottom left.
+- USE HTTPS and USE UPNP removed from the options: they did nothing any more.
+- An out-of-date disc now gets a notice in the games list (VERSION in ds_lobby.py, `v` in the login, ONLINE_PROTOCOL_ID).
+- Boost stays instant: the slow climb was the "stutter" Adam felt.
