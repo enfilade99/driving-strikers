@@ -3304,7 +3304,8 @@ void GameScene::spawn_car(const CarConfig& car_config, Strategy strategy) {
 
         create_marker();
     } else if(type == GAME_CONTROLLER_NULL || dc99_driving()) {
-        controllers_[car_count_] = std::make_shared<NullController>();
+        if(is_client()) controllers_[car_count_] = std::make_shared<RemoteController>();
+        else controllers_[car_count_] = std::make_shared<NullController>();
 
         if(car_count_ < config->human_player_count) {
             create_marker();
@@ -3763,6 +3764,10 @@ netmsg::SnapshotMessage GameScene::generate_snapshot() {
 
         msg.cars[i].position = b->position();
         msg.cars[i].rotation = car_body->rotation();
+        if(controllers_[i]) {
+            const float gas = controllers_[i]->acceleration();
+            msg.cars[i].throttle = gas > 0.01f ? gas : -controllers_[i]->reverse();
+        }
     }
 
     return msg;

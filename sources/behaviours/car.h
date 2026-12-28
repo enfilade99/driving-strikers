@@ -84,6 +84,16 @@ public:
     virtual float reverse() const { return 0.0f; }
 };
 
+/* DC99: another player's car, on our console: keeps going the way the server last said it was being driven */
+class RemoteController : public NullController {
+public:
+    float acceleration() const override { return enabled_ ? std::max(0.0f, throttle) : 0.0f; }
+    float reverse() const override { return enabled_ ? std::max(0.0f, -throttle) : 0.0f; }
+    float boost() const override { return enabled_ && boosting ? 1.0f : 0.0f; }
+    float throttle = 0.0f;
+    bool boosting = false;
+};
+
 /** Turns the car based on a local axis (e.g. steer left, turn left) */
 class PlayerController : public CarController {
 public:

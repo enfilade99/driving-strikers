@@ -342,8 +342,8 @@ private:
         Past past[PAST];                   /* by tick */
         smlt::Vec3 fix_p, fix_v, fix_s;    /* corrections so far: position, speed, and speed over time */
         smlt::Vec3 todo_p, todo_v;         /* corrections still to be made */
-        float fix_yaw = 0, todo_yaw = 0, yaw_rate = 0;
-        float worst_error = 0;
+        float fix_yaw = 0, todo_yaw = 0, yaw_rate = 0, yaw_fade = 0;
+        float worst_error = 0, last_up = 0; /* last_up: rising or falling speed in the snapshot before */
     };
     Predicted predicted_[5];               /* the ball, then the cars */
     netmsg::SnapshotMessage last_seen_;
@@ -352,6 +352,8 @@ private:
     bool synced_ = false;
     float tick_offset_ = 0.0f;             /* our tick minus the server's for the same moment of our input */
     float lead_ms_ = 0.0f;
+    int server_down_[5] = {0, 0, 0, 0, 0};   /* snapshots in a row this car was on the ground */
+    float other_err_[2] = {0, 0}; int other_errs_ = 0;   /* stress tests only */
     float pushed_ = 0.0f;       /* how much the server changed our car's speed, this second */
     uint16_t tick_ = 0;
     uint16_t input_sent_tick_[128] = {0};

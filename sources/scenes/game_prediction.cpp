@@ -104,6 +104,37 @@ void GameScene::fixed_update(float dt) {
     }
 #endif
     if(is_client() && ball_) predict_step(dt);
+#ifndef __DREAMCAST__
+    if(is_client() && ball_ && predicting_ && getenv("DC99_SMOOTH")) {
+        /* How do the other cars look? Shifts nobody drove, and hops by cars that are on the ground for the server */
+        static float slid = 0, hop = 0, jolt = 0; static int hops = 0, n = 0; static bool up[8] = {};
+        static smlt::Vec3 was[8], vel_was[8];
+        for(int i = 1; i <= int(config->car_count); ++i) {
+            if(!cars_[i - 1] || i - 1 == my_car_) continue;
+            auto b = predicted_body(i);
+            const auto pos = b->position(); const auto v = b->linear_velocity();
+            const auto shown = (pos - was[i]) * (1.0f / dt);
+            const float d = (pos - was[i]).length();
+            if(d < 6.0f) {
+                slid += ((shown - v) * dt).length();
+                jolt += (shown - vel_was[i]).length();
+            }
+            vel_was[i] = shown; was[i] = pos;
+            const float base = std::min(last_seen_.cars[i - 1].position.y, 4.3f);
+            const bool down = last_seen_.cars[i - 1].position.y < 4.35f && server_down_[i] > 6;
+            const float h = down ? pos.y - base : 0.0f;
+            hop = std::max(hop, h);
+            if(h > 0.25f && !up[i]) { ++hops; up[i] = true; } else if(h < 0.1f) up[i] = false;
+        }
+        if(++n == 60) {
+            if(!other_errs_) other_errs_ = 1;
+            printf("DC99SMOOTH slid %.1f jolt %.0f hops %d highest %.2f guess %.2f %.1f\n", slid / 3, jolt / 3, hops, hop,
+                   other_err_[0] / other_errs_, other_err_[1] / other_errs_ * 57.3f);
+            other_err_[0] = other_err_[1] = 0; other_errs_ = 0;
+            slid = hop = jolt = 0; hops = n = 0;
+        }
+    }
+#endif
     ++tick_;
 }
 
@@ -158,6 +189,7 @@ void GameScene::predict_step(float dt) {
                 const float turn = p.todo_yaw * part + p.yaw_rate * dt;
                 p.todo_yaw -= p.todo_yaw * part;
                 p.fix_yaw += turn;
+                p.yaw_rate -= p.yaw_rate * std::min(1.0f, p.yaw_fade * dt);
                 yaw = wrap_angle(yaw + turn);
                 if(turn != 0.0f) box->rotate_to(Snap::from_yaw(yaw));
             }
@@ -236,6 +268,10 @@ void GameScene::reconcile(const netmsg::SnapshotMessage& msg) {
     const bool starting = !predicting_;
     predicting_ = true;
 
+    for(int i = 1; i <= int(config->car_count); ++i) {
+        server_down_[i] = msg.cars[i - 1].position.y < 4.35f ? std::min(100, server_down_[i] + 1) : 0;
+    }
+
     for(int i = 0; i <= int(config->car_count); ++i) {
         if(i && !cars_[i - 1]) continue;
         auto& p = predicted_[i];
@@ -279,6 +315,37 @@ void GameScene::reconcile(const netmsg::SnapshotMessage& msg) {
         p.todo_v = (off_speed - (p.fix_v - then.fix_v)) * 0.7f;
         p.worst_error = std::max(p.worst_error, off.length());
 
+        /* Up and down needs its own rules: the ground. Bringing a fall or a landing forward by the whole delay
+         * put cars under the pitch, and the physics threw them out again: by modem they hopped about */
+        if(i) {
+            static const float GRAVITY = 50.0f;
+            const float rest = cars_[i - 1]->behaviour<SphereCarBehaviour>()->sphere_radius();
+            auto body = predicted_body(i);
+            const float cur = body->position().y;
+            const bool down_there = now.position.y < rest + 0.15f;
+            const bool down_here = cur < rest + 0.15f;
+            if(mine) {
+                if(down_there && (down_here || then.raw.y + p.fix_p.y < rest + 0.15f)) {
+                    p.todo_p.y = p.todo_v.y = 0.0f;
+                }
+            } else {
+                /* Where is it on its way through the air now? */
+                const bool falls = !down_there && (speed.y - p.last_up) / step_time < -0.5f * GRAVITY;
+                const float g = falls ? GRAVITY : 0.0f;
+                const float up = down_there ? 0.0f : speed.y - 0.5f * g * step_time;
+                const float height = now.position.y + (up - 0.5f * g * lead) * lead;
+                if(down_there || height <= rest) {
+                    p.todo_p.y = down_here ? 0.0f : rest - cur;
+                    p.todo_v.y = 0.0f;                                  /* gravity does the rest */
+                } else {
+                    p.todo_p.y = height - cur;
+                    p.todo_v.y = up - g * lead - body->linear_velocity().y;
+                }
+            }
+            p.last_up = down_there ? 0.0f : speed.y;
+            if(cur + p.todo_p.y < rest) p.todo_p.y = std::max(0.0f, rest - cur);
+        }
+
         if(p.todo_p.length_squared() < 0.02f) p.todo_p = smlt::Vec3();
         if(p.todo_v.length_squared() < 0.5f) p.todo_v = smlt::Vec3();
 
@@ -287,9 +354,23 @@ void GameScene::reconcile(const netmsg::SnapshotMessage& msg) {
             if(std::abs(p.todo_yaw) < 0.01f) p.todo_yaw = 0.0f;
         } else if(i) {
             /* Others keep turning the way they were turning */
+            if(auto remote = dynamic_cast<RemoteController*>(controllers_[i - 1].get())) {
+                remote->throttle = now.throttle;
+                remote->boosting = now.state & Snap::OBJECT_STATE_BOOSTING;
+            }
             p.yaw_rate = smlt::clamp(wrap_angle(yaw - Snap::yaw_of(before.rotation)) / step_time, -6.0f, 6.0f);
             const float cur = Snap::yaw_of(cars_[i - 1]->behaviour<SphereCarBehaviour>()->box_body()->rotation());
-            p.todo_yaw = wrap_angle(yaw + p.yaw_rate * lead - cur);
+            /* A turn doesn't go on for ever: the further ahead, the less of it to count on */
+#ifndef __DREAMCAST__
+            static const float TURNS_FOR = getenv("DC99_TURN") ? atof(getenv("DC99_TURN")) : 0.4f;
+            other_err_[0] += off.length(); other_err_[1] += std::abs(wrap_angle(yaw - then.yaw)); ++other_errs_;
+#else
+            static const float TURNS_FOR = 0.4f;
+#endif
+            const float left = std::exp(-lead / TURNS_FOR);
+            p.todo_yaw = wrap_angle(yaw + p.yaw_rate * TURNS_FOR * (1.0f - left) - cur);
+            p.yaw_rate *= left;
+            p.yaw_fade = 1.0f / TURNS_FOR;
         }
     }
 }

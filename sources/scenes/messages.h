@@ -329,6 +329,7 @@ struct SnapshotMessage {
         uint8_t state = 0;
         smlt::Vec3 position;
         smlt::Quaternion rotation;
+        float throttle = 0.0f;      /* DC99: cars only, -1 to 1, so others can drive them on between snapshots */
     };
 
     uint16_t snapshot = 0;
@@ -494,6 +495,9 @@ struct SnapshotMessage {
         ret.push_back(msg.ack_age);
         ret = concat(ret, serialize_object(msg.ball));
         for(auto& car: msg.cars) ret = concat(ret, serialize_object(car, true));
+        auto four_bits = [](float t) { return uint8_t(int(smlt::clamp(t, -1.0f, 1.0f) * 7.0f + 8.5f)); };
+        ret.push_back(four_bits(msg.cars[0].throttle) | (four_bits(msg.cars[1].throttle) << 4));
+        ret.push_back(four_bits(msg.cars[2].throttle) | (four_bits(msg.cars[3].throttle) << 4));
         return ret;
     }
 
@@ -573,7 +577,7 @@ struct SnapshotMessage {
         static_assert(sizeof(float) == 4, "Unexpected float size");
 
         const auto obj_size = (sizeof(uint8_t) * 7) + (sizeof(uint8_t) * 3);
-        auto expected_size = (sizeof(uint16_t) * 4) + 3 + obj_size + (obj_size - 1) * 4;
+        auto expected_size = (sizeof(uint16_t) * 4) + 3 + obj_size + (obj_size - 1) * 4 + 2;
 
         if(stream.size() != expected_size) {
             S_ERROR("Wrong size for Message ({0}, expected: {1})", obj_size, expected_size);
@@ -627,6 +631,7 @@ struct SnapshotMessage {
         unpack(msg.cars[1], true);
         unpack(msg.cars[2], true);
         unpack(msg.cars[3], true);
+        for(int i = 0; i < 4; ++i) msg.cars[i].throttle = float(int((buf[i / 2] >> ((i & 1) * 4)) & 15) - 8) / 7.0f;
 
         S_DEBUG("Finished deserializing snapshot");
         return msg;

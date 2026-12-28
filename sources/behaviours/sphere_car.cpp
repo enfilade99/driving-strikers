@@ -267,6 +267,10 @@ void SphereCarBehaviour::apply_steering(float dt) {
 
 void SphereCarBehaviour::apply_acceleration(float dt) {
     auto boost = controller_->boost();
+    if(is_network_controlled_) {   /* DC99: the server keeps track of their boost */
+        boost_level_ = 1.0f;
+        boost_exhausted_ = false;
+    }
 
     /* If we've stopped boosting, then we disable the boost exhausted flag */
     if(boost < smlt::EPSILON && boost_exhausted_) {
@@ -338,7 +342,7 @@ void SphereCarBehaviour::apply_acceleration(float dt) {
     );
 
     /* Give the car a boost if we just started boosting */
-    if(!was_boosting_last_frame_ && is_boosting && ball_body_->linear_velocity().length_squared() < 70.0f) {
+    if(!is_network_controlled_ && !was_boosting_last_frame_ && is_boosting && ball_body_->linear_velocity().length_squared() < 70.0f) {
         ball_body_->set_linear_velocity(car_body_->forward() * 70.0f);
     }
 
