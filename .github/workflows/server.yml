@@ -65,7 +65,7 @@ jobs:
           import json, urllib.request as u
           def post(path, tok="", body=b"{}"):
               return u.urlopen(u.Request("http://127.0.0.1:8099" + path, body, {"X-Reality-Jump-Token": tok}), timeout=30).read()
-          t = json.loads(post("/ds/login", body=b'{"name": "ci"}'))["token"]
+          t = json.loads(post("/ds/login", body=b'{"name": "ci", "v": 3}'))["token"]
           r = json.loads(post("/ds/rooms", t))["id"]
           print("room", r, "pass is", len(post(f"/ds/rooms/{r}/join", t)), "bytes")
           P
