@@ -53,6 +53,8 @@ private:
     smlt::ui::Frame* name_chooser_ = nullptr;
     smlt::ui::Frame* difficulty_chooser_ = nullptr;
     smlt::ui::Frame* control_chooser_ = nullptr;
+    smlt::ui::Frame* button_choosers_[4] = {nullptr, nullptr, nullptr, nullptr};   /* DC99 */
+    void name_gas_row();
     smlt::ui::Frame* deadzone_chooser_ = nullptr;
     smlt::ui::Frame* game_length_chooser_ = nullptr;
     smlt::ui::Frame* rumble_chooser_ = nullptr;

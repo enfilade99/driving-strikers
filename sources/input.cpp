@@ -101,16 +101,7 @@ void initialize_controller_axises(smlt::InputManager *input) {
         auto horizontal = input->new_axis(input_prefix + "Horizontal");
         auto hhat = input->new_axis(input_prefix + "Horizontal");
 
-        auto ltrigger = input->new_axis(input_prefix + "LTrigger");
-        auto lshoulder = input->new_axis(input_prefix + "LTrigger");
-
-        auto rtrigger = input->new_axis(input_prefix + "RTrigger");
-        auto rshoulder = input->new_axis(input_prefix + "LTrigger");
-
-        auto jump = input->new_axis(input_prefix + "Jump");
-        auto boost = input->new_axis(input_prefix + "Boost");
-
-        for(auto& axis: {vertical, vhat, horizontal, hhat, ltrigger, rtrigger, jump, boost, lshoulder, rshoulder}) {
+        for(auto& axis: {vertical, vhat, horizontal, hhat}) {
             axis->set_joystick_source(smlt::GameControllerIndex(i));
         }
 
@@ -126,18 +117,6 @@ void initialize_controller_axises(smlt::InputManager *input) {
         hhat->set_negative_joystick_button(smlt::JOYSTICK_BUTTON_DPAD_LEFT);
         hhat->set_force(1000.0f);
 
-        ltrigger->set_joystick_axis(smlt::JOYSTICK_AXIS_LTRIGGER);
-        rtrigger->set_joystick_axis(smlt::JOYSTICK_AXIS_RTRIGGER);
-
-        lshoulder->set_positive_joystick_button(smlt::JOYSTICK_BUTTON_LEFT_SHOULDER);
-        rshoulder->set_positive_joystick_button(smlt::JOYSTICK_BUTTON_RIGHT_SHOULDER);
-
-        jump->set_positive_joystick_button(smlt::JOYSTICK_BUTTON_A);
-        boost->set_positive_joystick_button(smlt::JOYSTICK_BUTTON_B);
-        /* DC99: on or off. By default a button climbs to full over a third of a second, and fades as slowly */
-        boost->set_force(1000.0f);
-        boost->set_return_speed(1000.0f);
-
         // Keyboard also activates first controller
         if(i == 0) {
             auto vkey = input->new_axis(input_prefix + "Vertical");
@@ -149,11 +128,6 @@ void initialize_controller_axises(smlt::InputManager *input) {
             hkey->set_positive_keyboard_key(smlt::KEYBOARD_CODE_RIGHT);
             hkey->set_negative_keyboard_key(smlt::KEYBOARD_CODE_LEFT);
             hkey->set_force(1000.0f);
-
-            auto kjump = input->new_axis(input_prefix + "Jump");
-            auto kboost = input->new_axis(input_prefix + "Boost");
-            kjump->set_positive_keyboard_key(smlt::KEYBOARD_CODE_LCTRL);
-            kboost->set_positive_keyboard_key(smlt::KEYBOARD_CODE_RALT);
 
             // // These next few are global (non controller prefixed) for menus
             // auto kvertical = input->new_axis(vertical->name());
@@ -168,4 +142,44 @@ void initialize_controller_axises(smlt::InputManager *input) {
             // kaccel->set_positive_keyboard_key(smlt::KEYBOARD_CODE_SPACE);
         }
     }
+
+    apply_button_map(input, opts->buttons);
+}
+
+/* DC99: which button does what. The letters are for jump, boost, gas and reverse, for every controller */
+void apply_button_map(smlt::InputManager* input, const std::string& buttons) {
+    static const char* const ACTIONS[] = {"Jump", "Boost", "RTrigger", "LTrigger"};
+    for(uint_fast16_t i = 0; i < 4; ++i) {
+        for(int a = 0; a < 4; ++a) {
+            const std::string name = _F("Controller{0}_").format(i) + ACTIONS[a];
+            input->destroy_axises(name);
+
+            auto add = [&]() {
+                auto axis = input->new_axis(name);
+                axis->set_joystick_source(smlt::GameControllerIndex(i));
+                /* On or off. By default a button climbs to full over a third of a second, and fades as slowly */
+                axis->set_force(1000.0f);
+                axis->set_return_speed(1000.0f);
+                return axis;
+            };
+
+            switch(buttons[a]) {
+                case 'A': add()->set_positive_joystick_button(smlt::JOYSTICK_BUTTON_A); break;
+                case 'B': add()->set_positive_joystick_button(smlt::JOYSTICK_BUTTON_B); break;
+                case 'X': add()->set_positive_joystick_button(smlt::JOYSTICK_BUTTON_X); break;
+                case 'Y': add()->set_positive_joystick_button(smlt::JOYSTICK_BUTTON_Y); break;
+                case 'L':
+                    add()->set_joystick_axis(smlt::JOYSTICK_AXIS_LTRIGGER);
+                    add()->set_positive_joystick_button(smlt::JOYSTICK_BUTTON_LEFT_SHOULDER);
+                    break;
+                default:
+                    add()->set_joystick_axis(smlt::JOYSTICK_AXIS_RTRIGGER);
+                    add()->set_positive_joystick_button(smlt::JOYSTICK_BUTTON_RIGHT_SHOULDER);
+                    break;
+            }
+        }
+    }
+
+    input->new_axis("Controller0_Jump")->set_positive_keyboard_key(smlt::KEYBOARD_CODE_LCTRL);
+    input->new_axis("Controller0_Boost")->set_positive_keyboard_key(smlt::KEYBOARD_CODE_RALT);
 }

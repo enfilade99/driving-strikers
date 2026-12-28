@@ -23,3 +23,4 @@
 
 void initialize_controller_axises(smlt::InputManager* input);
 void update_controller_deadzones(smlt::InputManager *input, float deadzone);
+void apply_button_map(smlt::InputManager* input, const std::string& buttons);

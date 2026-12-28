@@ -1908,6 +1908,14 @@ void GameScene::update(float dt) {
                 update_camera_label();
             }
 
+            /* DC99: B while paused changes the steering, so both can be tried on the spot */
+            if(input->axis_was_pressed("Fire2")) {
+                auto opts = get_options();
+                opts->rc = !opts->rc;
+                opts->unsaved = true;
+                update_camera_label();
+            }
+
             /* DC99: X while paused changes how close the camera sits */
             if(input->axis_was_pressed("X")) {
                 CameraBehaviour::next_distance();
@@ -2016,7 +2024,8 @@ void GameScene::handle_server_messages() {
                         return smlt::clamp((float(x) * m), -1.0f, 1.0f);
                     };
 
-                    client_inputs_[cid].ltrigger = unpack_float(message->ltrigger);
+                    client_inputs_[cid].rc = message->ltrigger < 0;   /* DC99: top bit */
+                    client_inputs_[cid].ltrigger = unpack_float(message->ltrigger & 0x7F);
                     client_inputs_[cid].rtrigger = unpack_float(message->rtrigger);
                     client_inputs_[cid].x = unpack_float(message->x);
                     client_inputs_[cid].y = unpack_float(message->y);
@@ -3281,9 +3290,7 @@ void GameScene::spawn_car(const CarConfig& car_config, Strategy strategy) {
     if(type == GAME_CONTROLLER_PLAYER) {
         /* Check the user's preferences to see whether they want global, or local */
         auto opts = get_options();
-        if(opts->control_mode == "RELATIVE") {
-            controllers_[car_count_] = std::make_shared<PlayerController>(smlt::GameControllerIndex(car_count_), input, input_prefix);
-        } else {
+        {   /* DC99: both ways of steering live in this one now, see rc() */
             auto c = std::make_shared<PlayerControllerGlobal>(
                 smlt::GameControllerIndex(car_count_), input, input_prefix
             );
@@ -3653,6 +3660,7 @@ void GameScene::send_client_input_if_necessary(float dt) {
     const bool every_frame = lan && !line_.slow;
     const bool changed = !line_.slow && (
         jumps_pressed_ != sent_input_.jump_count || std::abs(my_input_.boost - sent_input_.boost) > 0.4f ||
+        std::abs(my_input_.rtrigger - sent_input_.rtrigger) > 0.4f || std::abs(my_input_.ltrigger - sent_input_.ltrigger) > 0.4f ||
         std::abs(my_input_.x - sent_input_.x) > 0.25f || std::abs(my_input_.y - sent_input_.y) > 0.25f);
     const float every = INPUT_SNAPSHOT_RATE * (line_.slow ? 2.0f : 1.0f);
     if(time_since_last_input_broadcast_ >= every || every_frame || changed) {
@@ -3671,7 +3679,8 @@ void GameScene::send_client_input_if_necessary(float dt) {
         const float x = my_input_.x, y = my_input_.y, boost = my_input_.boost;
 
         msg.sequence = ++client_input_counter_;
-        msg.ltrigger = pack_float(ltrigger);
+        msg.ltrigger = pack_float(std::max(0.0f, ltrigger));
+        if(my_input_.rc) msg.ltrigger = int8_t(uint8_t(msg.ltrigger) | 0x80);
         msg.rtrigger = pack_float(rtrigger);
         msg.x = pack_float(x);
         msg.y = pack_float(y);
@@ -4025,11 +4034,12 @@ void GameScene::update_camera_label() {
         camera_label_->set_padding(12, 12, 2, 2);
         camera_label_->move_to(window->width() / 2, 48 * ui_scale());
     }
-    char buf[64];
-    int n = snprintf(buf, sizeof(buf), "X  CAMERA %d%%", int(CameraBehaviour::distance() * 100.0f + 0.5f));
+    char buf[96];
+    int n = snprintf(buf, sizeof(buf), "X  CAMERA %d%%      B  STEERING %s", int(CameraBehaviour::distance() * 100.0f + 0.5f),
+                     get_options()->rc ? "RC CAR" : "POINT");
     if(is_client()) {
         static const char* FEEL[] = {"SMOOTH", "NORMAL", "DIRECT"};
-        snprintf(buf + n, sizeof(buf) - n, "      Y  ONLINE %s", FEEL[get_options()->online_feel]);
+        snprintf(buf + n, sizeof(buf) - n, "\nY  ONLINE %s", FEEL[get_options()->online_feel]);
     }
     camera_label_->set_text(buf);
     camera_label_->set_visible(true);

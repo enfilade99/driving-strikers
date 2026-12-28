@@ -561,6 +561,12 @@ float PlayerControllerGlobal::steer() const {
     }
 
     float h = axis_value(h_axis_);
+    if(rc()) {
+        /* Gentle around the middle, all of it at the edge */
+        h = smlt::clamp(h, -1.0f, 1.0f);
+        return h * (0.45f + 0.55f * std::abs(h));
+    }
+
     float v = axis_value(v_axis_);
     smlt::Vec2 dir(h, -v);
     dir.limit(1.0f);

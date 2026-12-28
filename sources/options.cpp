@@ -89,6 +89,15 @@ smlt::optional<std::string> Options::save_file_path() const {
     return kfs::path::join(kfs::path::join(config_path, "driving-strikers"), "config.json");
 }
 
+/* Four different ones out of A B X Y L R */
+bool Options::good_buttons(const std::string& b) {
+    if(b.size() != 4) return false;
+    for(std::size_t i = 0; i < 4; ++i) {
+        if(std::string("ABXYLR").find(b[i]) == std::string::npos || b.find(b[i]) != i) return false;
+    }
+    return true;
+}
+
 bool Options::save() {
     unsaved = false;
     auto path = save_file_path();
@@ -115,6 +124,8 @@ bool Options::save() {
     json += _F("\"camera\": {0}, ").format(camera);
     json += _F("\"online_feel\": {0}, ").format(online_feel);
     json += _F("\"name_chosen\": {0}, ").format(name_chosen ? "true" : "false");
+    json += _F("\"rc\": {0}, ").format(rc ? "true" : "false");
+    json += _F("\"buttons\": \"{0}\", ").format(buttons);
     json += _F("\"language\": \"{0}\"").format(smlt::network::json_escape(language));
     json += "}";
 
@@ -339,6 +350,17 @@ bool Options::reload(bool force) {
 
     if(json->has_key("online_feel")) {
         opts->online_feel = std::min(2, std::max(0, int(json["online_feel"]->to_int().value_or(1))));
+    }
+
+    if(json->has_key("rc")) {
+        opts->rc = json["rc"]->to_bool().value_or(false);
+    }
+
+    if(json->has_key("buttons")) {
+        opts->buttons = json["buttons"]->to_str().value_or("");
+        if(!good_buttons(opts->buttons)) opts->buttons = DEFAULT_BUTTONS;
+        auto app = smlt::get_app();
+        if(app && app->window.get()) apply_button_map(app->window->input, opts->buttons);
     }
 
     if(json->has_key("name_chosen")) {

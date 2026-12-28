@@ -68,6 +68,9 @@ public:
         enabled_ = value;
     }
 
+    /* DC99: steered like an RC car: left and right turn the car itself, and only while it rolls */
+    virtual bool rc() const { return false; }
+
     /* Do something when boost actually happens */
     virtual void on_boosting(bool, float) {}
 
@@ -218,7 +221,7 @@ public:
             return 0.0f;
         }
 
-        return input_->axis_value(l_axis_);
+        return axis_value(l_axis_);
     }
 
     float acceleration() const override {
@@ -232,6 +235,9 @@ public:
         float neg = input_->axis_value(l_axis_);
         return pos - neg;
 #else
+        if(rc()) {
+            return smlt::clamp(axis_value(r_axis_) - axis_value(l_axis_), -1.0f, 1.0f);
+        }
         smlt::Vec2 v(axis_value(v_axis_), axis_value(h_axis_));
         v.limit(1.0f);
         return v.length() * (axis_value(l_axis_) > 0.1f ? -1.0f : 1.0f);
@@ -239,6 +245,7 @@ public:
     }
 
     float steer() const override;
+    bool rc() const override { return get_options()->rc; }
 
     float jump() const override {
         if(!enabled_) {
@@ -254,6 +261,7 @@ public:
         }
 
         /* Trigger or b button boosts */
+        if(rc()) return axis_value(b_axis_);   /* the other one is the gas */
         float result = std::max(axis_value(b_axis_), axis_value(r_axis_));
         return result;
     }

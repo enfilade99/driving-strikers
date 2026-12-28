@@ -39,9 +39,7 @@ void OptionsScene::load() {
 
     name_chooser_->packed_children().back()->set_text(opts->player_name);
     game_length_chooser_->packed_children().back()->set_text(_T("3 MINUTES"));
-    // control_chooser_->packed_children().back()->set_text(opts->control_mode);
 
-    https_chooser_->packed_children().back()->set_text(opts->use_https ? _T("YES") : _T("NO (BAD)"));
 
     if(mode_aspect_chooser_) {
         mode_aspect_chooser_->packed_children().back()->set_text(opts->widescreen ? _T("ON") : _T("OFF"));
@@ -117,7 +115,17 @@ void OptionsScene::on_change() {
             auto index = std::distance(choices.begin(), std::find(choices.begin(), choices.end(), text));
             index = (index + 1) % choices.size();
             text = choices.at(index);
+            const auto was = child->text();
             child->set_text(text);
+
+            /* DC99: one button can't do two things, so the other action gets the one that came free */
+            for(auto& row: button_choosers_) {
+                if(row != focused) continue;
+                for(auto& other: button_choosers_) {
+                    if(other != row && other->packed_children().back()->text() == text) other->packed_children().back()->set_text(was);
+                }
+            }
+            if(focused == control_chooser_) name_gas_row();
 
             if(focused == mode_aspect_chooser_) {
                 auto opts = get_options();
@@ -278,13 +286,19 @@ void OptionsScene::build_widgets() {
 
     push_chooser(&name_chooser_, _T("NAME"), "");
     push_slider(&difficulty_chooser_, _T("DIFFICULTY"), opts->difficulty, 0.0f, 2.0f, false);
-    //push_chooser(&control_chooser_, _T("CONTROLS"), _T("ABSOLUTE"));
+    /* DC99 */
+    push_chooser(&control_chooser_, _T("STEERING"), opts->rc ? _T("RC CAR") : _T("POINT"));
+    control_chooser_->data->stash(std::vector<unicode>{_T("POINT"), _T("RC CAR")}, "choices");
+    static const char* const ACTIONS[] = {"JUMP", "BOOST", "GAS", "REVERSE"};
+    for(int i = 0; i < 4; ++i) {
+        push_chooser(&button_choosers_[i], _T(ACTIONS[i]), std::string(1, opts->buttons[i]));
+        button_choosers_[i]->data->stash(std::vector<unicode>{"A", "B", "X", "Y", "L", "R"}, "choices");
+    }
+    name_gas_row();
     push_slider(&deadzone_chooser_, _T("DEADZONE"), opts->dead_zone);
     push_chooser(&game_length_chooser_, _T("LENGTH"), _T("3 MINUTES"));
     push_chooser(&rumble_chooser_, _T("RUMBLE"), (opts->rumble_enabled) ? _T("ON") : _T("OFF"));
 
-    push_chooser(&https_chooser_, _T("USE HTTPS?"), _T("YES"));
-    push_chooser(&upnp_chooser_, _T("USE UPNP?"), (opts->upnp_enabled) ? _T("ON") : _T("OFF"));
 
 #ifdef __DREAMCAST__
     S_INFO("About to load DC specific opts");
@@ -369,10 +383,6 @@ void OptionsScene::build_widgets() {
     main_frame_->set_anchor_point(0.5f, 1.0f);
     main_frame_->move_to(hw, window->height() - screen_margin);
 
-    /*
-    control_chooser_->data->stash(std::vector<unicode>{
-        _T("ABSOLUTE"), _T("RELATIVE")
-    }, "choices"); */
 
     game_length_chooser_->data->stash(std::vector<unicode>{
         _T("3 MINUTES"), _T("5 MINUTES"), _T("7 MINUTES"), _T("10 MINUTES")
@@ -382,11 +392,6 @@ void OptionsScene::build_widgets() {
         _T("ON"), _T("OFF")
     }, "choices");
 
-    https_chooser_->data->stash(std::vector<unicode>{
-        _T("YES"), _T("NO (BAD)")
-    }, "choices");
-
-    upnp_chooser_->data->stash(std::vector<unicode>{_T("ON"), _T("OFF")}, "choices");
 
     for (auto &widget : {name_chooser_,
                          difficulty_chooser_,
@@ -403,7 +408,9 @@ void OptionsScene::build_widgets() {
                          mode_resolution_,
                          mode_fullscreen_,
                          https_chooser_,
-                         upnp_chooser_}) {
+                         upnp_chooser_,
+                         control_chooser_,
+                         button_choosers_[0], button_choosers_[1], button_choosers_[2], button_choosers_[3]}) {
         if (!widget) {
             continue;
         }
@@ -450,6 +457,12 @@ void OptionsScene::build_widgets() {
     version_->move_to(32 * ui_scale(), 20 * ui_scale());
 }
 
+/* Without RC steering the stick is the gas, and that button is a second boost */
+void OptionsScene::name_gas_row() {
+    const bool rc = control_chooser_->packed_children().back()->text() == _T("RC CAR");
+    button_choosers_[2]->packed_children().front()->set_text(rc ? _T("GAS") : _T("BOOST 2"));
+}
+
 bool OptionsScene::save() {
     S_INFO("Saving options...");
 
@@ -465,7 +478,14 @@ bool OptionsScene::save() {
         opts->game_length_in_seconds = (value * 60);
     }
 
-    // opts->control_mode = control_chooser_->packed_children().back()->text().encode();
+
+    opts->rc = control_chooser_->packed_children().back()->text() == _T("RC CAR");
+    std::string buttons;
+    for(auto& row: button_choosers_) buttons += row->packed_children().back()->text().encode();
+    if(Options::good_buttons(buttons)) {
+        opts->buttons = buttons;
+        apply_button_map(input.get(), buttons);
+    }
 
     if(mode_aspect_chooser_) {
         opts->widescreen = mode_aspect_chooser_->packed_children().back()->text() == _T("ON");
@@ -485,7 +505,6 @@ bool OptionsScene::save() {
         opts->sixty_hz = true;
     }
 
-    opts->use_https = https_chooser_->packed_children().back()->text() == _T("YES");
     opts->rumble_enabled = rumble_chooser_->packed_children().back()->text() == _T("ON");
 
     smlt::ui::Widget* w = deadzone_chooser_->packed_children().back();

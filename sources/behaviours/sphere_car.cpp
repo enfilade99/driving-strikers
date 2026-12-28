@@ -252,6 +252,12 @@ void SphereCarBehaviour::apply_steering(float dt) {
     float vel_mag = car_body_->linear_velocity().length_squared();
     float s = controller_->steer();
 
+    if(controller_->rc()) {
+        /* DC99: wheels turn a car only while it rolls, and the other way round when it rolls backwards */
+        const float rolling = ball_body_->linear_velocity().dot(car_body_->forward());
+        s *= 0.8f * smlt::clamp(rolling * (1.0f / 14.0f), -1.0f, 1.0f);
+    }
+
     float degrees = (
         s *
         profile_->max_steer.value *

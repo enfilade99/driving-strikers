@@ -486,6 +486,7 @@ private:
         float jump = 0.0f;
         float boost = 0.0f;
         bool slow_line = false;
+        bool rc = false;          /* DC99: steers like an RC car */
         uint8_t jump_count = 0;   /* DC99 */
         float jump_time = 0.0f;
     };
@@ -513,6 +514,8 @@ public:
                 return client_input_->boost;
             }
         }
+
+        bool rc() const override { return client_input_->rc; }
 
         virtual bool axis_was_pressed(const std::string& axis) const {
             if(smlt::ends_with(axis, "_Jump")) {

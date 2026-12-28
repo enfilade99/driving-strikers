@@ -76,6 +76,10 @@ struct Options {
     int camera = 0;
     int online_feel = 1;        /* 0 smooth, 1 normal, 2 direct: how fast corrections from the server are worked in */
     bool name_chosen = false;   /* so going online asks for a name only once */
+    bool rc = false;            /* steering: false = the stick points where to go, true = like an RC car */
+    static constexpr const char* DEFAULT_BUTTONS = "ABRL";
+    std::string buttons = DEFAULT_BUTTONS;   /* for jump, boost, gas (second boost when not RC) and reverse */
+    static bool good_buttons(const std::string& b);
     std::string language;   /* chosen on the flags screen; that screen is skipped once this is known */
     bool unsaved = false;
     void save_if_needed() { if(unsaved) save(); }

@@ -41,6 +41,7 @@ void GameScene::update_own_input(float dt) {
     my_input_.x = axis("Controller0_Horizontal");
     my_input_.y = axis("Controller0_Vertical");
     my_input_.boost = axis("Controller0_Boost");
+    my_input_.rc = get_options()->rc;
 
     /* "Pressed" lasts a single frame, so this has to be watched every frame, not only when we send */
     bool jump = input->axis_was_pressed("Controller0_Jump");
@@ -58,6 +59,16 @@ void GameScene::update_own_input(float dt) {
         my_input_.x = float(int8_t(dir.x * 127.0f)) / 127.0f;
         my_input_.y = float(int8_t(-dir.y * 127.0f)) / 127.0f;
         my_input_.boost = (tick_ % 400) < 60 ? 1.0f : 0.0f;
+        static const bool rc = getenv("DC99_RC") != nullptr;
+        if((my_input_.rc = rc)) {
+            const auto right = cars_[my_car_]->right();
+            const float side = right.x * dir.x + right.z * dir.y;
+            const auto ahead = cars_[my_car_]->forward();
+            my_input_.x = ahead.x * dir.x + ahead.z * dir.y < 0.0f ? (side < 0.0f ? -1.0f : 1.0f) : smlt::clamp(side * 2.0f, -1.0f, 1.0f);
+            my_input_.y = 0.0f;
+            my_input_.ltrigger = (tick_ % 300) < 40 ? 1.0f : 0.0f;
+            my_input_.rtrigger = 1.0f - my_input_.ltrigger;
+        }
         jump = rng.int_in_range(0, 150) == 1;
     }
 #endif
