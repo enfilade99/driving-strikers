@@ -438,13 +438,12 @@ bool SessionListScene::is_ready_to_join() const {
 
 void SessionListScene::rebuild_game_frame() {
     if(game_frame_) {
-        int i = 0;
-        for(auto& child: game_frame_->packed_children()) {
-            if(i > 0) {
-                /* Unpack, but don't destroy the children as we may put them back */
-                game_frame_->unpack_child(child, smlt::ui::CHILD_CLEANUP_RETAIN);
-            }
-            ++i;
+        /* Unpack, but don't destroy the children as we may put them back.
+         * DC99: from the end, as each one leaves the list we're looking at. Going forwards skipped rows, and a
+         * skipped row whose room had closed stayed in the frame after it was destroyed. */
+        while(game_frame_->packed_children().size() > 1) {
+            auto child = game_frame_->packed_children().back();
+            game_frame_->unpack_child(child, smlt::ui::CHILD_CLEANUP_RETAIN);
         }
     } else {
         game_frame_ = overlay_->ui->new_widget_as_frame("");
@@ -583,7 +582,8 @@ void SessionListScene::update(float dt) {
 
     if(input->axis_was_pressed("Vertical")) {
         smlt::ui::Widget* focused = nullptr;
-        if(game_frame_->packed_children().size() > 1) {
+        /* DC99: there is no list until the server's first answer */
+        if(game_frame_ && game_frame_->packed_children().size() > 1) {
             focused = game_frame_->packed_children()[1]->focused_in_chain();
         }
 

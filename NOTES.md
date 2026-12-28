@@ -234,3 +234,9 @@ Everything in the online build plus the below. Same message format, so one Pi se
 ## Disc 9 (Dec 28)
 - Typing a name on a Dreamcast keyboard gave every letter twice: on release, KOS reports "no key" as key 0, which the engine took for left ctrl ("press the highlighted letter"). Fixed in `tools/patch_engine.py`.
 - Players outside the house could not reach the server: `webirc.dc99.net` goes through Cloudflare, which passes neither port 8099 nor UDP. The disc, lobby and installer now use `irc.dc99.net` (direct). The router must forward TCP 8099 and UDP 30100-30103 to the Pi. Never switch the Cloudflare proxy on for that name.
+
+## Disc 10 (Dec 28)
+- First real online games between houses: 4 players and 2 players, both felt good.
+- Crash on the ONLINE GAMES list (photo from a player): pressing up or down before the server's first answer used a list that didn't exist yet. Fixed.
+- Same screen, found while looking: with 3 or 4 rooms open, a refresh could keep the row of a closed room after deleting it. Fixed.
+- No server change: disc 9 and disc 10 play together.
