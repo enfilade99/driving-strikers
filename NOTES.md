@@ -230,3 +230,7 @@ Everything in the online build plus the below. Same message format, so one Pi se
 - USE HTTPS and USE UPNP removed from the options: they did nothing any more.
 - An out-of-date disc now gets a notice in the games list (VERSION in ds_lobby.py, `v` in the login, ONLINE_PROTOCOL_ID).
 - Boost stays instant: the slow climb was the "stutter" Adam felt.
+
+## Disc 9 (Dec 28)
+- Typing a name on a Dreamcast keyboard gave every letter twice: on release, KOS reports "no key" as key 0, which the engine took for left ctrl ("press the highlighted letter"). Fixed in `tools/patch_engine.py`.
+- Players outside the house could not reach the server: `webirc.dc99.net` goes through Cloudflare, which passes neither port 8099 nor UDP. The disc, lobby and installer now use `irc.dc99.net` (direct). The router must forward TCP 8099 and UDP 30100-30103 to the Pi. Never switch the Cloudflare proxy on for that name.

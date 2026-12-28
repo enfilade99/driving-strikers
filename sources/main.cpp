@@ -491,7 +491,7 @@ public:
         }
         auto forced = args->arg_value<std::string>("mm-host");
         if(forced) opts->servers = {forced.value()};
-        if(opts->servers.empty()) opts->servers.push_back("webirc.dc99.net:8099");
+        if(opts->servers.empty()) opts->servers.push_back("irc.dc99.net:8099");
         opts->domain = opts->servers[0];
         //opts->domain = "localhost:8000";
 

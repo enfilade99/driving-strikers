@@ -21,13 +21,15 @@ chown -R root:root /opt/dc99-strikers; chmod -R a+rX /opt/dc99-strikers; chmod 7
   "http_port": 8099,
   "udp_first": 30100,
   "max_rooms": 4,
-  "public_host": "webirc.dc99.net",
+  "public_host": "irc.dc99.net",
   "lan_ip": "$(hostname -I | tr ' ' '\n' | grep -m1 -E '^[0-9.]+$')",
   "game_dir": "/opt/dc99-strikers/game",
   "results": "/var/lib/dc99-strikers/results.jsonl",
   "message": ""
 }
 J
+# webirc.dc99.net goes through Cloudflare, which doesn't pass the game's traffic: players outside need the direct name
+sed -i 's/"webirc\.dc99\.net"/"irc.dc99.net"/' /opt/dc99-strikers/config.json
 cat > /etc/systemd/system/dc99-strikers.service <<'S'
 [Unit]
 Description=DC99 Online - Driving Strikers lobby and match server

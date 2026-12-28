@@ -1027,3 +1027,12 @@ sub(root + "/simulant/nodes/ui/image.cpp", [
     ("    clear_layers();\n    set_background_image(texture);\n",
      "    if(!texture) return;   /* DC99 */\n    clear_layers();\n    set_background_image(texture);\n"),
 ])
+
+# With a keyboard plugged in, letting go of a key typed the letter again: KOS reports "no key pressed" as key 0
+# going down, and here 0 is also every key KOS has no code for (left ctrl = "press the highlighted letter", and the
+# default jump and boost keys). Also stay inside the driver's table, which has 256 keys, not 512.
+sub(root + "/simulant/platforms/dreamcast/kos_window.cpp", [
+    ("for(uint32_t j = 0; j < MAX_KEYBOARD_CODES; ++j) {", "for(uint32_t j = 1; j < KBD_MAX_KEYS; ++j) {   /* DC99 */"),
+    ("std::copy(key_state, key_state + MAX_KEYBOARD_CODES, previous_key_state_);",
+     "std::copy(key_state, key_state + KBD_MAX_KEYS, previous_key_state_);"),
+])

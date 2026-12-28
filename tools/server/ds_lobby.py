@@ -14,7 +14,7 @@ DEFAULTS = {
     "http_port": 8099,
     "udp_first": 30100,         # one UDP port per room
     "max_rooms": 4,
-    "public_host": "webirc.dc99.net",   # players outside the house connect to this address
+    "public_host": "irc.dc99.net",   # players outside the house connect to this address
     "lan_ip": "",               # players on the home network connect to this one
     "game_dir": "game",         # driving-strikers, its libraries and assets/
     "results": "results.jsonl",
