@@ -1,8 +1,59 @@
-# Driving Drivers Source Code
+# Driving Strikers DC99
 
-This is the source code of the Dreamcast homebrew indie game "Driving Strikers".
+An unofficial update for **Driving Strikers** on the Sega Dreamcast, by [DC99.net](https://dc99.net). It puts the game
+back online on a community server, for the Broadband Adapter and the modem, and makes it run faster.
 
-This code is released under the GPL-3 license.
+### [Download the patcher (Windows)](https://github.com/enfilade99/driving-strikers/releases/latest/download/Driving-Strikers-DC99-Patcher.exe)
+
+You need your own copy of the game: the digital CDI from [Itch.io](https://reality-jump.itch.io/driving-strikers).
+The patcher contains no artwork, music or other files from the original game.
+
+## How to play
+
+1. Unpack the game you bought (it comes as a .7z file), open the patcher and pick your Driving Strikers CDI. It makes a new disc, **Driving Strikers DC99.cdi**, next to it.
+   Your original is not changed. Windows may warn about an unknown program: choose **More info**, then **Run anyway**.
+2. Copy the new CDI to your GDEMU SD card, or burn it to a CD-R.
+3. In the game choose **ONLINE** and enter a name. Press **Y** to host a game, or pick one from the list and press **A**.
+
+There is no account to make. Everyone needs the current patch to play together; the game tells you if yours is too old.
+The server runs up to 4 games at once, with up to 4 players in each. Player names, scores and the time of each match are
+shown publicly in the game and on the server's page.
+
+## What's new
+
+- Online play on a DC99 server, with rankings
+- Less waiting between your controller and your car online, and smoother cars over the modem
+- A much higher frame rate
+- A choice of steering: point where you want to go, or drive it like an RC car
+- Buttons you can change
+- A second jump in the air, and a boost meter
+- More camera distances and faster menus
+- Fixes for crashes, floating cars and the freeze after a goal
+
+## Something went wrong?
+
+If the game crashes it shows a blue text screen. Take a photo of it and [open an issue](https://github.com/enfilade99/driving-strikers/issues):
+the numbers on it show where it happened.
+
+## Credits
+
+- **Driving Strikers** was made by **Reality Jump and LD2K**: Luke Benstead (main programmer) and David Reichelt
+  (art director). They released its source code under the GPL-3. DC99 is not connected with Reality Jump; please don't send them
+  questions about this version.
+- **Cypress** ([cypressru](https://github.com/cypressru)): the Dreamcast network fixes from
+  [POPSurf](https://github.com/cypressru/POPSurf), used with permission (`tools/kos`).
+- **DC99.net** (enfilade): this version and its server. Much of the code was written with Claude, an AI made by Anthropic.
+
+## Building
+
+GitHub builds everything on each change: see `.github/workflows`. `dreamcast.yml` makes the Dreamcast program and the
+Windows patcher, and `server.yml` the match server. The lobby and installer are in `tools/server`. Working notes are in `NOTES.md`.
+
+This code is released under the GPL-3 license, like the original.
+
+---
+
+# From the original README, by Reality Jump
 
 ## Purchasing the Game
 

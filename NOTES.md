@@ -240,3 +240,8 @@ Everything in the online build plus the below. Same message format, so one Pi se
 - Crash on the ONLINE GAMES list (photo from a player): pressing up or down before the server's first answer used a list that didn't exist yet. Fixed.
 - Same screen, found while looking: with 3 or 4 rooms open, a refresh could keep the row of a closed room after deleting it. Fixed.
 - No server change: disc 9 and disc 10 play together.
+
+## Public release (Dec 28)
+- `main` is now the current version. The patcher is a GitHub release; the front page links straight to the newest one, so a new
+  release must carry a file called exactly `Driving-Strikers-DC99-Patcher.exe`.
+- The fps/connection numbers are off unless the title screen code is entered.
