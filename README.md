@@ -1,7 +1,7 @@
 # Driving Strikers DC99
 
-An unofficial update for **Driving Strikers** on the Sega Dreamcast, by [DC99.net](https://dc99.net). It puts the game
-back online on a community server, for the Broadband Adapter and the modem, and makes it run faster.
+An unofficial update for **Driving Strikers** on the Sega Dreamcast, by [DC99.net](https://dc99.net). It runs at
+60fps and plays online on its own DC99 server, built to cut the lag, for the Broadband Adapter and the modem.
 
 ### [Download the patcher (Windows)](https://github.com/enfilade99/driving-strikers/releases/latest/download/Driving-Strikers-DC99-Patcher.exe)
 
@@ -15,7 +15,7 @@ The patcher contains no artwork, music or other files from the original game.
 2. Copy the new CDI to your GDEMU SD card, or burn it to a CD-R.
 3. In the game choose **ONLINE** and enter a name. Press **Y** to host a game, or pick one from the list and press **A**.
 
-There is no account to make. Everyone needs the current patch to play together; the game tells you if yours is too old.
+This is a separate server from the original game's, so you only meet people who have this patch. There is no account to make. Everyone needs the current patch to play together; the game tells you if yours is too old.
 The server runs up to 4 games at once, with up to 4 players in each. Player names, scores and the time of each match are
 shown publicly in the game and on the server's page.
 
