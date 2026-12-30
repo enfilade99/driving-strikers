@@ -2573,10 +2573,13 @@ void GameScene::update_playback(float dt) {
 
     /* Each arrival tells us "server time minus our clock". The smallest one in the last few seconds is
      * the latest any update came, so playing just behind that means the next one is always here in time */
-    float slowest = arrival_offset_[0], quickest = arrival_offset_[0];
-    for(int i = 1; i < std::min(arrivals_, int(ARRIVALS)); ++i) {
-        slowest = std::min(slowest, arrival_offset_[i]);
-        quickest = std::max(quickest, arrival_offset_[i]);
+    const int last = (arrivals_ - 1) % ARRIVALS;
+    float slowest = arrival_offset_[last], quickest = arrival_offset_[last];
+    const int recent = std::min(std::min(arrivals_, int(ARRIVALS)), line_.slow ? 22 : 44);     /* two seconds */
+    for(int i = 1; i < recent; ++i) {
+        const float o = arrival_offset_[(arrivals_ - 1 - i) % ARRIVALS];
+        slowest = std::min(slowest, o);
+        quickest = std::max(quickest, o);
     }
     const float target = slowest - 1.25f * NETWORK_SNAPSHOT_RATE;
     const float off = target - play_offset_;
