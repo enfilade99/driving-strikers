@@ -1370,8 +1370,8 @@ void GameScene::load() {
     /* DC99 test disc: always on */
     if(is_client()) {
         net_label_ = overlay_->ui->new_widget_as_label("connection...");
-        net_label_->set_anchor_point(0.0f, 0.0f);
-        net_label_->move_to(8.0f, 14.0f);
+        net_label_->set_anchor_point(0.0f, 1.0f);
+        net_label_->move_to(8.0f, window->height() - 52.0f * ui_scale());
         net_label_->set_padding(4, 4, 2, 2);
         net_label_->set_background_colour(smlt::Colour(0.0f, 0.0f, 0.0f, 0.75f));
     }
@@ -2583,7 +2583,7 @@ void GameScene::update_playback(float dt) {
     if(std::abs(off) > 0.5f) {
         play_offset_ = target;                                  /* first one, or a long freeze */
     } else {
-        play_offset_ += smlt::clamp(off, -0.25f * dt, 0.08f * dt);  /* too small a speed change to see */
+        play_offset_ += smlt::clamp(off, -0.25f * dt, (off > 0.06f ? 0.6f : 0.08f) * dt);  /* small changes can't be seen; well behind, catch up */
     }
     playback_delay_ = quickest - play_offset_;
 }
