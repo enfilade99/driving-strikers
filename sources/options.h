@@ -74,6 +74,7 @@ struct Options {
     /* DC99: how close the camera sits, as an index into the list in behaviours/camera.cpp.
      * Changed in the pause menu; written to the VMU later, so the match doesn't stop for it */
     int camera = 0;
+    int online_guess = 0;       /* DC99 test, not saved. 0 guess everything, 1 only our own car, 2 nothing */
     int online_feel = 1;        /* 0 smooth, 1 normal, 2 direct: how fast corrections from the server are worked in */
     bool name_chosen = false;   /* so going online asks for a name only once */
     bool rc = false;            /* steering: false = the stick points where to go, true = like an RC car */

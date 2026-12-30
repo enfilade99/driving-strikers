@@ -1367,6 +1367,15 @@ void GameScene::load() {
 
     MEMORY_CHECKPOINT();
 
+    /* DC99 test disc: always on */
+    if(is_client()) {
+        net_label_ = overlay_->ui->new_widget_as_label("connection...");
+        net_label_->set_anchor_point(0.0f, 0.0f);
+        net_label_->move_to(8.0f, 14.0f);
+        net_label_->set_padding(4, 4, 2, 2);
+        net_label_->set_background_colour(smlt::Colour(0.0f, 0.0f, 0.0f, 0.75f));
+    }
+
     if(STAT_BAR_ENABLED) {
         fps_monitor_ = overlay_->ui->new_widget_as_progress_bar();
         fps_monitor_->resize(window->width(), 8);
@@ -1374,13 +1383,6 @@ void GameScene::load() {
         fps_monitor_->move_to(0.0f, 0.0f);
         fps_monitor_->set_border_width(0);
 
-        if(is_client()) {
-            net_label_ = overlay_->ui->new_widget_as_label("connection...");
-            net_label_->set_anchor_point(0.0f, 0.0f);
-            net_label_->move_to(8.0f, 14.0f);
-            net_label_->set_padding(4, 4, 2, 2);
-            net_label_->set_background_colour(smlt::Colour(0.0f, 0.0f, 0.0f, 0.75f));
-        }
 
         if(DC99_STAT_LEVEL >= 2) {   /* DC99: readout + profiler only on the second cheat entry */
             fps_label_ = overlay_->ui->new_widget_as_label("-- fps");
@@ -1843,9 +1845,9 @@ void GameScene::update(float dt) {
         auto st = play_clock_ + play_offset_;
         auto snapshots = snapshot_buffer_.target_snapshots(st);
         update_own_input(dt);
-        if(predicting_) {
-            /* DC99: everything is already simulated here, see game_prediction.cpp */
-        } else if(snapshots.first) {
+        choose_ball_time(dt);
+        /* DC99: whatever is guessed is already simulated here, see game_prediction.cpp */
+        if(snapshots.first) {
             apply_snapshot(*snapshots.first, *snapshots.second, st);
         }
 
@@ -1903,8 +1905,9 @@ void GameScene::update(float dt) {
             /* DC99: Y while paused, online: how our car follows the server */
             if(is_client() && input->axis_was_pressed("Y")) {
                 auto opts = get_options();
-                opts->online_feel = (opts->online_feel + 1) % 3;
-                opts->unsaved = true;
+                opts->online_guess = (opts->online_guess + 1) % 3;     /* DC99 test disc */
+                predicting_ = false;                                    /* start afresh with the next update */
+                ball_now_ = false; ball_carry_ = smlt::Vec3();
                 update_camera_label();
             }
 
@@ -2609,10 +2612,12 @@ void GameScene::watch_line(float dt) {
 void GameScene::update_net_readout(float dt) {
     if((net_.window += dt) < 1.0f) return;
     int lost = net_.expected > net_.got ? int(100.0f * float(net_.expected - net_.got) / float(net_.expected) + 0.5f) : 0;
-    char buf[128];
-    snprintf(buf, sizeof(buf), "%d fps  push %.1f  ping %d (worst %d)  lost %d%%  gap %d  lead %d  off %.1f/%.1f%s",
-             int(app->stats->frames_per_second()), pushed_, int(net_.ping_ms + 0.5f), int(net_.worst_ping_ms + 0.5f), lost, int(net_.worst_gap_ms + 0.5f),
-             int(lead_ms_), predicted_[1 + my_car_].worst_error, predicted_[0].worst_error, line_.slow ? "  half rate" : "");
+    char buf[192];
+    static const char* GUESS[] = {"ALL", "MY CAR", "NOTHING"};
+    snprintf(buf, sizeof(buf), "%s  %d fps  push %.1f  ping %d (worst %d)  lost %d%%  gap %d  lead %d  off %.1f/%.1f%s\nothers shown %d ms late",
+             GUESS[get_options()->online_guess], int(app->stats->frames_per_second()), pushed_, int(net_.ping_ms + 0.5f), int(net_.worst_ping_ms + 0.5f), lost, int(net_.worst_gap_ms + 0.5f),
+             int(lead_ms_), predicted_[1 + my_car_].worst_error, predicted_[0].worst_error, line_.slow ? "  half rate" : "",
+             int(net_.ping_ms * 0.5f + playback_delay_ * 1000.0f));
     pushed_ = 0.0f;
     for(auto& p: predicted_) p.worst_error = 0.0f;
     printf("DC99NET %s\n", buf);
@@ -3826,13 +3831,24 @@ void GameScene::apply_snapshot(const netmsg::SnapshotMessage &prev,
     // bad this will result in cars jumping around.
     t = smlt::clamp(t, 0.0f, 1.25f);
 
-    _S_UNUSED(prev);
-    if(ball_body) {
-        ball_body->move_to(extrapolate(prev.ball.position, next.ball.position, t));
+    /* DC99: the speed it really had, so touching it here does something sensible. A teleport isn't a speed */
+    auto place = [&](smlt::behaviours::impl::DynamicBody* body, const smlt::Vec3& from, const smlt::Vec3& to, const smlt::Vec3& extra) {
+        const auto way = to - from;
+        const bool far = way.length_squared() > 40.0f * 40.0f;
+        body->move_to((far ? to : extrapolate(from, to, t)) + extra);
+        body->set_linear_velocity(far || d <= 0.0f ? smlt::Vec3() : way * (1.0f / d));
+    };
+
+    if(ball_body && !(predicting_ && guessed(0))) {
+        if(ball_carry_.x > 1e8f) ball_carry_ = ball_body->position() - extrapolate(prev.ball.position, next.ball.position, t);
+        ball_carry_ -= ball_carry_ * std::min(1.0f, app->time_keeper->delta_time() * 1.5f);
+        if(ball_carry_.length_squared() < 0.0001f || ball_carry_.length_squared() > 60.0f * 60.0f) ball_carry_ = smlt::Vec3();
+        place(ball_body, prev.ball.position, next.ball.position, ball_carry_);
         ball_body->rotate_to(extrapolate(prev.ball.rotation, next.ball.rotation, t));
     }
 
     for(std::size_t i = 0; i < config->car_count; ++i) {
+        if(!cars_[i] || (predicting_ && guessed(i + 1))) continue;
         auto cb = cars_[i]->behaviour<SphereCarBehaviour>();
         auto car_body = cb->sphere_body();
         assert(car_body);
@@ -3844,15 +3860,20 @@ void GameScene::apply_snapshot(const netmsg::SnapshotMessage &prev,
             continue;
         }
 
-        car_body->move_to(extrapolate(prev.cars[i].position, next.cars[i].position, t));
+        place(car_body, prev.cars[i].position, next.cars[i].position, smlt::Vec3());
+        if(auto remote = dynamic_cast<RemoteController*>(controllers_[i].get())) {
+            remote->throttle = 0.0f;        /* the snapshots move it, not its engine */
+            remote->boosting = false;
+        }
         car_representation->rotate_to(extrapolate(prev.cars[i].rotation, next.cars[i].rotation, t));
 
         bool is_boosting = (next.cars[i].state & netmsg::SnapshotMessage::OBJECT_STATE_BOOSTING);
         cb->boost_trail()->set_emitters_active(is_boosting);
     }
 
-    ball_->set_visible(!(next.ball.state & netmsg::SnapshotMessage::OBJECT_STATE_TELEPORTING));
+    if(!(predicting_ && guessed(0))) ball_->set_visible(!(next.ball.state & netmsg::SnapshotMessage::OBJECT_STATE_TELEPORTING));
     for(int i = 0; i < config->car_count; ++i) {
+        if(!cars_[i] || (predicting_ && guessed(i + 1))) continue;
         bool visible = !(next.cars[i].state & netmsg::SnapshotMessage::OBJECT_STATE_TELEPORTING);
         cars_[i]->set_visible(visible);
 
@@ -4073,8 +4094,8 @@ void GameScene::update_camera_label() {
     int n = snprintf(buf, sizeof(buf), "X  CAMERA %d%%      B  STEERING %s", int(CameraBehaviour::distance() * 100.0f + 0.5f),
                      get_options()->rc ? "RC CAR" : "POINT");
     if(is_client()) {
-        static const char* FEEL[] = {"SMOOTH", "NORMAL", "DIRECT"};
-        snprintf(buf + n, sizeof(buf) - n, "\nY  ONLINE %s", FEEL[get_options()->online_feel]);
+        static const char* GUESS[] = {"EVERYTHING", "ONLY MY CAR", "NOTHING"};
+        snprintf(buf + n, sizeof(buf) - n, "\nY  GUESSING %s", GUESS[get_options()->online_guess]);
     }
     camera_label_->set_text(buf);
     camera_label_->set_visible(true);

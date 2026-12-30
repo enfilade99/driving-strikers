@@ -245,3 +245,11 @@ Everything in the online build plus the below. Same message format, so one Pi se
 - `main` is now the current version. The patcher is a GitHub release; the front page links straight to the newest one, so a new
   release must carry a file called exactly `Driving-Strikers-DC99-Patcher.exe`.
 - The fps/connection numbers are off unless the title screen code is entered.
+
+## Disc 11, guess test (Dec 30, branch guess-test only)
+- Modem was still poor on Adam's console and the guessing was visible even by BBA. Y while paused now switches what is guessed:
+  EVERYTHING (as disc 10), ONLY MY CAR (others and the ball as they really were, a little late; the ball moves up to "now" when
+  we're about to touch it) or NOTHING. Always starts on EVERYTHING; not saved. The connection numbers are always on.
+- Simulated modem, two players: other cars slide 20 -> 5 units a second, hops about 20 -> 3 (45 s).
+- Research: 2K's basketball ran in lockstep. The button delay would be about that of NOTHING, so NOTHING shows how lockstep would feel.
+- No server change.

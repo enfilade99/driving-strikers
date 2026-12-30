@@ -140,16 +140,62 @@ void GameScene::fixed_update(float dt) {
             hop = std::max(hop, h);
             if(h > 0.25f && !up[i]) { ++hops; up[i] = true; } else if(h < 0.1f) up[i] = false;
         }
+        static float bj = 0, bback = 0; static int bnow = 0; static smlt::Vec3 bw, bv;
+        {   /* the ball: sudden changes, and moving against its own way */
+            const auto pos = predicted_body(0)->position();
+            const auto v = (pos - bw) * (1.0f / dt);
+            if((pos - bw).length() < 12.0f) { bj += (v - bv).length(); if(v.dot(bv) < 0.0f) bback += (pos - bw).length(); }
+            bv = v; bw = pos; bnow += ball_now_;
+        }
         if(++n == 60) {
             if(!other_errs_) other_errs_ = 1;
             printf("DC99SMOOTH slid %.1f jolt %.0f hops %d highest %.2f guess %.2f %.1f\n", slid / 3, jolt / 3, hops, hop,
                    other_err_[0] / other_errs_, other_err_[1] / other_errs_ * 57.3f);
             other_err_[0] = other_err_[1] = 0; other_errs_ = 0;
+            printf("DC99BALL jolt %.0f back %.1f now %d%%\n", bj, bback, bnow * 100 / 60); bj = bback = 0; bnow = 0;
             slid = hop = jolt = 0; hops = n = 0;
         }
     }
 #endif
     ++tick_;
+}
+
+static int guess_mode() {
+#ifndef __DREAMCAST__
+    static const char* const test = getenv("DC99_GUESS");
+    if(test) return atoi(test);
+#endif
+    return get_options()->online_guess;
+}
+
+bool GameScene::guessed(int i) const {
+    const int mode = guess_mode();
+    if(mode == 0) return true;
+    return mode == 1 && (i == my_car_ + 1 || (i == 0 && ball_now_));
+}
+
+/* Only our own car is guessed: it is shown "now", everything else a little in the past, as it really was. We
+ * can't hit a ball that's in the past, so it moves up to now when we're about to reach it, and eases back later */
+void GameScene::choose_ball_time(float dt) {
+    if(guess_mode() != 1 || !predicting_ || !cars_[my_car_]) { ball_now_ = false; ball_touch_ = 0.0f; return; }
+
+    auto ball = predicted_body(0), car = predicted_body(my_car_ + 1);
+    const auto to = ball->position() - car->position();
+    const float dist = to.length();
+    const float closing = dist > 0.1f ? (car->linear_velocity() - ball->linear_velocity()).dot(to) / dist : 0.0f;
+    const float ahead = 0.5f + lead_ms_ * 0.001f;
+
+    if(dist - std::max(0.0f, closing) * ahead < 14.0f) ball_touch_ = 0.35f;
+    else ball_touch_ = std::max(0.0f, ball_touch_ - dt);
+
+    const bool now = ball_touch_ > 0.0f;
+    if(now && !ball_now_) {
+        ball_now_ = true;
+        snap_to(0, ball->position(), ball->linear_velocity(), 0.0f);    /* carry on from here, corrections do the rest */
+    } else if(!now && ball_now_) {
+        ball_now_ = false;
+        ball_carry_ = smlt::Vec3(1e9f, 0, 0);                           /* apply_snapshot works out how far off it is */
+    }
 }
 
 /* Once per physics step: work in part of the outstanding corrections, then remember where things are */
@@ -161,15 +207,17 @@ void GameScene::predict_step(float dt) {
     static const char* const test = getenv("DC99_FEEL");
     if(test) speed = atof(test);
 #endif
-    const float part = std::min(1.0f, dt * speed);
+    const float all_part = std::min(1.0f, dt * speed);
 
     for(int i = 0; i <= int(config->car_count); ++i) {
         if(i && !cars_[i - 1]) continue;
         auto& p = predicted_[i];
         auto body = predicted_body(i);
         if(!body) continue;
+        const float part = i == 0 && guess_mode() == 1 ? all_part * 0.35f : all_part;    /* catching up, not jumping */
 
-        if(predicting_) {
+        const bool guess = predicting_ && guessed(i);
+        if(guess) {
             if(dc99_driving() && i == my_car_ + 1) {   /* how hard is our own car being pushed about? */
                 static float sum_p = 0, sum_v = 0, sum_a = 0, most_v = 0, most_a = 0; static int n = 0;
                 const float a = std::abs(p.todo_yaw * part), v = (p.todo_v * part).length();
@@ -204,7 +252,7 @@ void GameScene::predict_step(float dt) {
         if(i) {
             auto box = cars_[i - 1]->behaviour<SphereCarBehaviour>()->box_body();
             float yaw = Snap::yaw_of(box->rotation());
-            if(predicting_) {
+            if(guess) {
                 const float turn = p.todo_yaw * part + p.yaw_rate * dt;
                 p.todo_yaw -= p.todo_yaw * part;
                 p.fix_yaw += turn;
@@ -292,7 +340,7 @@ void GameScene::reconcile(const netmsg::SnapshotMessage& msg) {
     }
 
     for(int i = 0; i <= int(config->car_count); ++i) {
-        if(i && !cars_[i - 1]) continue;
+        if((i && !cars_[i - 1]) || !guessed(i)) continue;      /* shown as it was, by apply_snapshot */
         auto& p = predicted_[i];
         const auto& now = i ? msg.cars[i - 1] : msg.ball;
         const auto& before = i ? last.cars[i - 1] : last.ball;

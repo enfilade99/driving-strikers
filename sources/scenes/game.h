@@ -349,6 +349,13 @@ private:
     netmsg::SnapshotMessage last_seen_;
     bool have_last_seen_ = false;
     bool predicting_ = false;
+
+    /* DC99: what do we work out ourselves instead of waiting for the server? (options->online_guess) */
+    bool guessed(int i) const;
+    void choose_ball_time(float dt);
+    bool ball_now_ = false;         /* only our own car guessed: the ball joins it when we're about to touch it */
+    float ball_touch_ = 0.0f;
+    smlt::Vec3 ball_carry_;         /* easing back to where the server showed it */
     bool synced_ = false;
     float tick_offset_ = 0.0f;             /* our tick minus the server's for the same moment of our input */
     float lead_ms_ = 0.0f;
